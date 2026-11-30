@@ -32,6 +32,123 @@ if [[ "$mode" == bootstrap ]]; then
     { echo "RUNTIME_IMAGE must be an immutable @sha256 digest: $RUNTIME_IMAGE" >&2; exit 1; }
 fi
 
+# A retained Installation from another deployment or an older checkout can
+# carry driver selections the current release refuses. Compare the closed
+# sets, the top-level drivers keys and the driver members of each backend
+# entry by backend type, with the selections this checkout's controller
+# accepts, extracted from its own validation source so a pinned checkout
+# judges by its own rules. Refuse here, at load time of the retained file
+# and before any cluster discovery, instead of letting section 4 validation
+# fail with an error that does not name the retained file as the cause.
+# One yq pass reads the file: tag guards keep every shape observable, so
+# merge keys surface literally the way the controller's loader refuses
+# them, a shared YAML node is refused with a remedy instead of resolved,
+# and wrong-typed fields are named. Everything flows through stdin, so no
+# retained content reaches a process's arguments.
+supported=$("$repository/scripts/extract-supported-drivers" "$OCE_CHECKOUT")
+if [[ -e "$OCC_INPUT_DIRECTORY/installation.yaml" ]]; then
+  installation_source="$OCC_INPUT_DIRECTORY/installation.yaml"
+  retained_digest=$(sha256sum "$installation_source" | cut -d ' ' -f 1)
+elif [[ "$mode" == refresh ]]; then
+  echo "Missing installation.yaml; run prepare-inputs bootstrap first." >&2
+  exit 1
+else
+  installation_source="$OCE_CHECKOUT/deploy/examples/production/installation.yaml"
+fi
+retained=$(
+  yq -o=json '{
+    "drivers_tag": (.drivers | tag),
+    "drivers_keys": ((.drivers | select(tag == "!!map") | keys | map(select((tag == "!!str" or tag == "!!merge") and kind == "scalar"))) // null),
+    "drivers_shared_keys": ((.drivers | select(tag == "!!map") | keys | map(select(tag == "")) | length) // 0),
+    "drivers_non_string_keys": ((.drivers | select(tag == "!!map") | keys | map(select(tag != "" and ((tag != "!!str" and tag != "!!merge") or kind != "scalar"))) | length) // 0),
+    "backend_tag": (.backend | tag),
+    "backends": ((.backend | select(tag == "!!seq") | map({
+      "type": ((.type | select(tag == "!!str" and kind == "scalar")) // null),
+      "type_tag": (.type | tag),
+      "members": ((.drivers | select(tag == "!!map") | keys | map(select((tag == "!!str" or tag == "!!merge") and kind == "scalar"))) // null),
+      "members_shared_keys": ((.drivers | select(tag == "!!map") | keys | map(select(tag == "")) | length) // 0),
+      "members_non_string_keys": ((.drivers | select(tag == "!!map") | keys | map(select(tag != "" and ((tag != "!!str" and tag != "!!merge") or kind != "scalar"))) | length) // 0),
+      "members_tag": (.drivers | tag)
+    })) // null)
+  }' "$installation_source"
+)
+unknown=$(
+  {
+    printf '%s\n' "$retained"
+    printf '%s\n' "$supported"
+  } | jq -sr '
+    def shown:
+      # JSON string escaping without the quotes: reversible, so distinct
+      # keys stay distinct and the named key is findable in the file.
+      # jq tojson leaves the C1 control range raw, so escape it too.
+      def nibble: . as $n | "0123456789abcdef"[$n:$n+1];
+      if . == "" then "(empty)"
+      else (tojson | .[1:length-1]
+        | gsub("(?<c>[\u0080-\u009f])";
+            "\\u00\(.c | explode[0] | ((./16|floor) | nibble) + ((.%16) | nibble))"))
+      end;
+    if length != 2 then
+      error("expected exactly one extraction document and one accepted-selection list")
+    else
+      .[0] as $r | .[1] as $s
+      | [
+          (if $r.drivers_tag == "" then "drivers uses a shared YAML node"
+           elif $r.drivers_tag != "!!map" then "drivers is not a mapping"
+           else empty end),
+          (if $r.drivers_tag == "!!map" and $r.drivers_shared_keys > 0
+           then "drivers contains shared YAML node keys"
+           else empty end),
+          (if $r.drivers_tag == "!!map" and $r.drivers_non_string_keys > 0
+           then "drivers contains \($r.drivers_non_string_keys) non-string keys"
+           else empty end),
+          (if $r.backend_tag == "" then "backend uses a shared YAML node"
+           elif ($r.backend_tag != "!!seq" and $r.backend_tag != "!!null")
+           then "backend is not a list"
+           else empty end),
+          (if $r.drivers_tag == "!!map"
+           then (($r.drivers_keys // []) - $s.top_level)[] | shown
+           else empty end),
+          (($r.backends // []) | to_entries[]
+            | .key as $index | .value as $b
+            | [
+                (if $b.type_tag == ""
+                 then "backend[\($index)].type uses a shared YAML node"
+                 elif $b.type_tag == "!!null" then "backend[\($index)] type (missing)"
+                 elif ($b.type | IN($s.types[]) | not) then
+                   "backend[\($index)] type must be one of \($s.types | join(", "))"
+                 else empty end),
+                (if $b.members_tag == ""
+                 then "backend[\($index)].drivers uses a shared YAML node"
+                 elif $b.members_tag != "!!map"
+                 then "backend[\($index)].drivers is not a mapping"
+                 else empty end),
+                (if $b.members_tag == "!!map" and $b.members_shared_keys > 0
+                 then "backend[\($index)].drivers contains shared YAML node keys"
+                 else empty end),
+                (if $b.members_tag == "!!map" and $b.members_non_string_keys > 0
+                 then "backend[\($index)].drivers contains non-string keys"
+                 else empty end),
+                (if $b.members_tag == "!!map" and ($b.type | IN($s.types[]))
+                 then (($b.members // []) - $s.backends[$b.type])[]
+                   | "backend[\($index)].\(shown)"
+                 else empty end)
+              ][])
+        ] | unique
+    end'
+)
+if [[ "$(jq 'length' <<<"$unknown")" -gt 0 ]]; then
+  # printf, not echo: an inherited xpg_echo would decode the visible
+  # escapes in the diagnostic back into raw control characters.
+  printf '%s\n' "Retained installation.yaml selects drivers the current release does not support: $(jq -r 'join(", ")' <<<"$unknown")." >&2
+  echo 'The file was probably prepared from another deployment or an older checkout.' >&2
+  if [[ "$mode" == bootstrap ]]; then
+    echo 'Archive it outside the input directory and rerun to regenerate from the current template, or update its driver selections to match.' >&2
+  else
+    echo 'Restore or update a compatible Installation before retrying; refresh does not regenerate it.' >&2
+  fi
+  exit 1
+fi
+
 export OCC_CLUSTER_NAME
 OCC_CLUSTER_NAME=$(oc get infrastructure.config.openshift.io cluster -o jsonpath='{.status.infrastructureName}')
 export PG_POD_CIDR
@@ -58,19 +175,32 @@ oc -n openshift-ingress get pods \
     if length > 0 and all(type == "string" and (contains(":") | not)) then map(. + "/32")
     else error("expected IPv4 router Pod addresses") end' > "$OCC_INPUT_DIRECTORY/router-cidrs.json"
 
-values_copied=false
-for name in values installation; do
-  if [[ ! -e "$OCC_INPUT_DIRECTORY/$name.yaml" ]]; then
-    if [[ "$mode" == refresh ]]; then
-      echo "Missing $name.yaml; run prepare-inputs bootstrap first." >&2
-      exit 1
-    fi
-    install -m 600 "$OCE_CHECKOUT/deploy/examples/production/$name.yaml" "$OCC_INPUT_DIRECTORY/$name.yaml"
-    if [[ "$name" == values ]]; then
-      values_copied=true
-    fi
+# Copy the remaining inputs only after discovery succeeds: a bootstrap that
+# fails during discovery must not leave template files behind, because a
+# later rerun would treat their example settings as operator-retained. A
+# file restored while the run is in progress is the operator's, not the
+# template's: the template is staged under a private name and linked into
+# place only when the destination is absent, so a restore can never be
+# overwritten.
+if [[ "$installation_source" != "$OCC_INPUT_DIRECTORY/installation.yaml" ]]; then
+  staged="$OCC_INPUT_DIRECTORY/.installation.yaml.staged"
+  install -m 600 "$installation_source" "$staged"
+  if ! ln -T "$staged" "$OCC_INPUT_DIRECTORY/installation.yaml"; then
+    rm -f "$staged"
+    echo 'installation.yaml appeared in the input directory while prepare-inputs was running; rerun prepare-inputs to check it.' >&2
+    exit 1
   fi
-done
+  rm -f "$staged"
+fi
+values_copied=false
+if [[ ! -e "$OCC_INPUT_DIRECTORY/values.yaml" ]]; then
+  if [[ "$mode" == refresh ]]; then
+    echo "Missing values.yaml; run prepare-inputs bootstrap first." >&2
+    exit 1
+  fi
+  install -m 600 "$OCE_CHECKOUT/deploy/examples/production/values.yaml" "$OCC_INPUT_DIRECTORY/values.yaml"
+  values_copied=true
+fi
 for name in control-plane-postgres-egress control-plane-kube-api-egress; do
   if [[ ! -e "$OCC_INPUT_DIRECTORY/$name.yaml" ]]; then
     install -m 600 "$repository/manifests/openshift/base/control-plane/$name.yaml" "$OCC_INPUT_DIRECTORY/$name.yaml"
@@ -144,7 +274,13 @@ yq -i '.spec.egress[0].to = (load(strenv(OCC_INPUT_DIRECTORY) + "/api-cidrs.json
   "$OCC_INPUT_DIRECTORY/control-plane-kube-api-egress.yaml"
 
 if [[ "$mode" == refresh ]]; then
-  checksum=$(sha256sum "$OCC_INPUT_DIRECTORY/installation.yaml" | cut -d ' ' -f 1)
+  # The retained Installation was validated at load time; a file replaced
+  # while discovery ran must not be checksummed as if it had been checked.
+  if [[ "$(sha256sum "$OCC_INPUT_DIRECTORY/installation.yaml" | cut -d ' ' -f 1)" != "$retained_digest" ]]; then
+    echo 'installation.yaml changed while prepare-inputs was running; rerun prepare-inputs to check it.' >&2
+    exit 1
+  fi
+  checksum=$retained_digest
   yq -i ".controlPlane.installationChecksum = \"$checksum\"" "$OCC_INPUT_DIRECTORY/values.yaml"
   printf 'Refreshed discovered addresses and egress inputs; routing, API clients, trusted-proxy preset, and admin-launcher settings were preserved.\n'
 else

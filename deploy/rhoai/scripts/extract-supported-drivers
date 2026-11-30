@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Read the driver selections a checkout's controller accepts; change nothing."""
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def fail(message: str) -> None:
+    sys.exit(f"extract-supported-drivers: {message}")
+
+
+def member_keys(backends: str, block_pattern: str, name: str) -> list[str]:
+    block = re.search(block_pattern, backends, re.DOTALL)
+    if block is None:
+        fail(
+            f"extract no {name} backend block from backends.ts; "
+            "update this extraction for the current source"
+        )
+    # Consume the whole guard: a second clause the pattern cannot read
+    # fails the match instead of silently narrowing the member set.
+    guard = re.search(
+        r'Object\.keys\(drivers\)\)\s*\{\s*'
+        r'if \(key !== "[\w-]+"((?:\s*&&\s*key !== "[\w-]+")*)\s*\)\s*\{',
+        block.group(1),
+    )
+    if guard is None:
+        fail(
+            f"extract no {name} member guard from backends.ts; "
+            "update this extraction for the current source"
+        )
+    return sorted(set(re.findall(r'key !== "([\w-]+)"', guard.group(0))))
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        fail("Usage: extract-supported-drivers OCE_CHECKOUT")
+    checkout = Path(sys.argv[1])
+    try:
+        config = (
+            checkout / "apps/controller/src/composition/installation-config.ts"
+        ).read_text(encoding="utf-8")
+        backends = (checkout / "packages/occ/src/backends.ts").read_text(
+            encoding="utf-8"
+        )
+    except OSError as error:
+        fail(f"cannot read the controller sources: {error}")
+
+    # The startup configuration interface lists the accepted top-level driver
+    # selections; the closed() array beside it also lists retired names the
+    # loader refuses, so the interface is the source of truth. Anchored to
+    # the members' own indentation: service_account's inline type nests a
+    # readonly id that is not a selection.
+    interface = re.search(r"readonly drivers: \{(.*?)\}", config, re.DOTALL)
+    if interface is None or "compute" not in interface.group(1):
+        fail(
+            "extract no drivers interface from installation-config.ts; "
+            "update this extraction for the current source"
+        )
+    top_level = sorted(
+        set(re.findall(r"^    readonly (\w+)\??:", interface.group(1), re.MULTILINE))
+    )
+
+    # The OpenShell member chain in backends.ts admits names that
+    # installation-config.ts retires for OpenShell backends; the accepted set
+    # is the chain minus the retired names. The chain terminator accepts
+    # both the multi-line and the inline guard form; any unconsumed clause
+    # still fails the match. A hyphenated member can only be retired through
+    # bracket access, because TypeScript dot notation cannot name it.
+    chain = re.search(
+        r'key !== "sandbox"((?:\s*&&\s*key !== "[\w-]+")*)'
+        r"\s*\) \{",
+        backends,
+    )
+    if chain is None:
+        fail(
+            "extract no OpenShell member chain from backends.ts; "
+            "update this extraction for the current source"
+        )
+    openshell = set(re.findall(r'key !== "([\w-]+)"', chain.group(0)))
+    retired = re.search(
+        r'backend\.type === "openshell"\) \{(.*?)\n      continue;', config, re.DOTALL
+    )
+    if retired is None:
+        fail(
+            "extract no OpenShell retirement block from installation-config.ts; "
+            "update this extraction for the current source"
+        )
+    retired_names = re.findall(
+        r'backend\.drivers\.([\w-]+) !== undefined', retired.group(1)
+    ) + re.findall(
+        r'backend\.drivers\["([\w-]+)"\] !== undefined', retired.group(1)
+    )
+    openshell -= set(retired_names)
+
+    github = member_keys(
+        backends, r'candidate\.type === "github"(.*?)return deepFreeze', "GitHub"
+    )
+    chatgpt = member_keys(
+        backends,
+        r'\["workspaceId", "apiKeyPath", "credentialTtlSeconds"\]'
+        r"(.*?)return deepFreeze",
+        "ChatGPT",
+    )
+
+    types_chain = re.search(
+        r'candidate\.type !== "chatgpt"'
+        r'((?:\s*&&\s*candidate\.type !== "[\w-]+")*)'
+        r"\s*\) \{",
+        backends,
+    )
+    if types_chain is None or "openshell" not in types_chain.group(0):
+        fail(
+            "extract no recognized backend types from backends.ts; "
+            "update this extraction for the current source"
+        )
+    types = sorted(
+        set(re.findall(r'candidate\.type !== "([\w-]+)"', types_chain.group(0)))
+    )
+
+    member_sets = {
+        "openshell": sorted(openshell),
+        "github": github,
+        "chatgpt": chatgpt,
+    }
+    # A recognized type without a member extraction would silently produce
+    # an empty member allowlist and refuse valid Installations; fail loudly
+    # instead, like every other unrecognized source shape.
+    unextracted = sorted(set(types) - set(member_sets))
+    if unextracted:
+        fail(
+            f"recognized backend types without a member extraction: "
+            f"{', '.join(unextracted)}; "
+            "update this extraction for the current source"
+        )
+
+    print(
+        json.dumps(
+            {
+                "top_level": top_level,
+                "backends": member_sets,
+                "types": types,
+            }
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

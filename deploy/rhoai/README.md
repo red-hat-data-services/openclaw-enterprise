@@ -545,6 +545,11 @@ this directory changes.
 - Example hostnames, IP addresses, and `${VARIABLE}` placeholders need private
   overrides; keep credentials, kubeconfigs, and rendered overlays outside the
   repository.
+- The private input directory belongs to one deployment. Never reuse it for
+  another cluster: the retained `values.yaml` and `installation.yaml` carry
+  that deployment's configuration, and `prepare-inputs` refuses a retained
+  Installation whose driver selections the checkout's controller does not
+  accept. Archive the directory and start a fresh one for a new cluster.
 - The PostgreSQL example runs one instance without backups or replicas; the
   dashboard's Keycloak database inherits those limits.
 - The `occ-bootstrap-credentials` Secret and its source files grant both

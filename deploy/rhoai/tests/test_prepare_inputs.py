@@ -106,6 +106,736 @@ class PrepareInputsTests(unittest.TestCase):
         result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def retain_installation(self, expression):
+        """Seed a retained installation.yaml from the current template plus one edit."""
+        shutil.copy(
+            REPOSITORY / "deploy/examples/production/installation.yaml",
+            self.inputs / "installation.yaml",
+        )
+        result = self.run_command(
+            "yq", "-i", expression, str(self.inputs / "installation.yaml")
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_retained_installation_with_unknown_driver_refuses(self):
+        # A retained Installation from another deployment or an older checkout
+        # can carry driver selections the current release refuses. The refusal
+        # must fire at load time of the retained file and name it, instead of
+        # letting the much later README section 4 validation fail with an
+        # error that does not point at the retained file as the cause. Like
+        # the image refusal, it fires before any oc discovery runs.
+        self.retain_installation(".drivers.retired_selection = {}")
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("retired_selection", result.stderr)
+        self.assertIn("installation.yaml", result.stderr)
+        self.assertFalse(
+            self.log.exists() and self.log.read_text(),
+            "oc discovery ran before the retained-Installation refusal",
+        )
+
+    def test_retained_installation_with_unknown_backend_driver_refuses(self):
+        # Backend driver members are a closed set per backend type; the same
+        # refusal covers a retired member on an OpenShell backend.
+        self.retain_installation(
+            '.backend = [{"id": "openshell", "type": "openshell",'
+            ' "drivers": {"sandbox": "openshell-sandbox", "retired_member": "x"}}]'
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("retired_member", result.stderr)
+
+    def test_retained_installation_with_unknown_second_backend_driver_refuses(self):
+        # Backends coexist (docs/reference/backends.md), each with its own
+        # driver members; a retired member on a non-first backend must be
+        # refused too, not only one on backend[0]. The first entry is a valid
+        # OpenShell backend, as the merged fragment produces.
+        self.retain_installation(
+            '.backend = [{"id": "openshell", "type": "openshell",'
+            ' "drivers": {"sandbox": "openshell-sandbox"}}] |'
+            ' .backend += [{"id": "second", "type": "chatgpt", '
+            '"drivers": {"retired_second": "x"}}]'
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("retired_second", result.stderr)
+
+    def test_retained_installation_with_wrong_backend_type_member_refuses(self):
+        # Member names are admitted per backend type: a ChatGPT-only member
+        # on an OpenShell backend is refused even though the name itself is
+        # a supported selection for its own type.
+        self.retain_installation(
+            '.backend = [{"id": "openshell", "type": "openshell",'
+            ' "drivers": {"sandbox": "openshell-sandbox",'
+            ' "service_account": "chatgpt-accounts"}}]'
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("service_account", result.stderr)
+
+    def test_retained_installation_with_github_backend_passes(self):
+        # A GitHub Backend selects the repo member (docs/reference/backends.md);
+        # the per-type refusal must admit it.
+        self.retain_installation(
+            '.backend = [{"id": "gh", "type": "github",'
+            ' "drivers": {"repo": "repository"}}]'
+        )
+        self.prepare()
+
+    def test_retained_installation_with_merge_keys_refuses(self):
+        # The controller's loader does not resolve YAML merge keys, so a
+        # retained Installation using them carries an unsupported literal
+        # option; the preflight must refuse it rather than pass it to the
+        # later section 4 validation.
+        (self.inputs / "installation.yaml").write_text(
+            "shared: &shared\n  compute: {id: compute-kubernetes}\n"
+            "drivers:\n  <<: *shared\nbackend: []\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("<<", result.stderr)
+
+    def test_retained_installation_with_shared_nodes_refuses(self):
+        # A shared YAML node is refused with a remedy instead of resolved:
+        # resolving it faithfully needs the controller's own loader, and a
+        # wrong resolution would silently pass files the controller
+        # refuses. The refusal must name both levels.
+        (self.inputs / "installation.yaml").write_text(
+            "shared: &shared\n  compute: {id: compute-kubernetes}\n"
+            "members: &members\n  sandbox: openshell-sandbox\n"
+            "drivers: *shared\nbackend:\n  - type: openshell\n"
+            "    drivers: *members\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("drivers uses a shared YAML node", result.stderr)
+        self.assertIn("backend[0].drivers uses a shared YAML node", result.stderr)
+
+    def test_retained_installation_with_merge_beside_shared_node_refuses(self):
+        # A merge key in one backend must stay visible even when another
+        # backend shares its drivers through an alias: both refusals fire.
+        (self.inputs / "installation.yaml").write_text(
+            "empty: &empty {}\n"
+            "members: &members\n  sandbox: openshell-sandbox\n"
+            "drivers:\n  compute: {id: compute-kubernetes}\n"
+            "backend:\n"
+            "  - type: openshell\n"
+            "    drivers:\n"
+            "      <<: *empty\n"
+            "      sandbox: openshell-sandbox\n"
+            "  - type: github\n"
+            "    drivers: *members\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0].<<", result.stderr)
+        self.assertIn("backend[1].drivers uses a shared YAML node", result.stderr)
+
+    def test_retained_installation_with_wrong_typed_fields_refuses(self):
+        # Wrong-typed fields are named, not defaulted away: yq's //
+        # alternative would treat false like a missing field and pass a
+        # file the controller refuses.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers: false\nbackend: false\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("drivers is not a mapping", result.stderr)
+        self.assertIn("backend is not a list", result.stderr)
+
+    def test_backend_type_collection_refuses_cleanly(self):
+        # A collection-valued type must hit the named refusal, not a jq
+        # indexing crash: jq's index() does subsequence matching.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n  compute: {id: compute-kubernetes}\n"
+            "backend:\n  - type: [openshell]\n"
+            "    drivers: {sandbox: openshell-sandbox}\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0] type must be one of", result.stderr)
+
+    def test_collection_valued_driver_key_does_not_leak(self):
+        # A collection-valued key's contents can hold anything an operator
+        # pasted into the file; the refusal names the place, never the
+        # contents.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n  compute: {id: compute-kubernetes}\n"
+            "backend:\n  - type: openshell\n"
+            "    drivers:\n"
+            "      ? [secret-a, secret-b]\n"
+            "      : value\n"
+            "      sandbox: openshell-sandbox\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0].drivers contains non-string keys", result.stderr)
+        self.assertNotIn("secret-a", result.stderr)
+
+    def test_tagged_collection_key_does_not_leak(self):
+        # An explicitly string-tagged sequence key must be counted as a
+        # non-string key, not admitted by its tag and echoed by the
+        # encoder or the diagnostic.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n"
+            "  compute: {id: compute-kubernetes}\n"
+            "  ? !!str [top-secret-marker]\n"
+            "  : {}\n"
+            "backend:\n"
+            "  - type: openshell\n"
+            "    drivers: {sandbox: openshell-sandbox}\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-string keys", result.stderr)
+        self.assertNotIn("top-secret-marker", result.stderr)
+
+    def test_scalar_alias_for_type_reports_shared_node(self):
+        # A backend type shared through a scalar alias is refused with the
+        # shared-YAML-node remedy, not a misleading type message: the
+        # preflight does not resolve shared nodes anywhere.
+        (self.inputs / "installation.yaml").write_text(
+            "kind: &kind openshell\n"
+            "drivers:\n  compute: {id: compute-kubernetes}\n"
+            "backend:\n  - type: *kind\n"
+            "    drivers: {sandbox: openshell-sandbox}\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0].type uses a shared YAML node", result.stderr)
+
+    def test_aliased_key_reports_shared_node(self):
+        # A driver key shared through an alias is refused as a shared YAML
+        # node key, never silently miscounted or resolved.
+        (self.inputs / "installation.yaml").write_text(
+            "key: &key compute\n"
+            "drivers:\n"
+            "  ? *key\n"
+            "  : {id: compute-kubernetes}\n"
+            "backend: []\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("drivers contains shared YAML node keys", result.stderr)
+
+    def test_non_string_key_does_not_hide_unsupported_keys(self):
+        # Each key class is reported independently, so one non-string key
+        # does not hide an unsupported string key in the same mapping, and
+        # a control character inside a key cannot forge a diagnostic line.
+        # Keys are shown with reversible JSON escaping: distinct keys stay
+        # distinct and the named key is findable in the file.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n  compute: {id: compute-kubernetes}\n"
+            "backend:\n  - type: openshell\n"
+            "    drivers:\n"
+            "      sandbox: openshell-sandbox\n"
+            "      123: y\n"
+            "      retired_member: y\n"
+            '      "forged\\nextra diagnostic": y\n'
+            '      "retired\\nmember": y\n'
+            '      "retired member": y\n'
+        )
+        result = self.run_command(
+            str(RHOAI / "scripts/prepare-inputs"),
+            "bootstrap",
+            environment=dict(self.env, BASHOPTS="xpg_echo"),
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0].drivers contains non-string keys", result.stderr)
+        self.assertIn("backend[0].retired_member", result.stderr)
+        self.assertIn("backend[0].forged\\nextra diagnostic", result.stderr)
+        self.assertIn("backend[0].retired\\nmember", result.stderr)
+        self.assertIn("backend[0].retired member", result.stderr)
+        self.assertNotIn("forged\nextra", result.stderr)
+
+    def test_c1_control_in_key_is_escaped(self):
+        # jq tojson leaves the C1 control range raw; the diagnostic must
+        # escape it visibly so it cannot split a diagnostic line.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n"
+            "  compute: {id: compute-kubernetes}\n"
+            '  "forged\\u0085extra diagnostic": {}\n'
+            "backend: []\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("forged\\u0085extra diagnostic", result.stderr)
+        self.assertNotIn("forgedextra", result.stderr)
+
+    def test_retained_installation_with_empty_driver_key_refuses(self):
+        # An empty driver key is refused by the controller's closed-set
+        # validation; the refusal must count entries structurally, not
+        # test a joined string for emptiness.
+        (self.inputs / "installation.yaml").write_text('drivers: {"": {}}\n')
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("(empty)", result.stderr)
+
+    def test_retained_installation_with_non_string_driver_key_refuses(self):
+        # A non-string driver key is refused with a controlled diagnostic,
+        # not a parser crash, and is never serialized: its value can fail
+        # the encoder and echo the file's contents.
+        (self.inputs / "installation.yaml").write_text("drivers: {123: {}}\n")
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-string keys", result.stderr)
+
+    def test_tagged_scalars_do_not_leak_through_the_encoder(self):
+        # A tagged scalar whose value fails its tag's parse (a pasted
+        # credential with an !!int or !!float tag) must never reach the
+        # JSON encoder, whose error echoes the value.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n"
+            "  compute: {id: c}\n"
+            "  ? !!int \"secret-member\"\n"
+            "  : {}\n"
+            "backend:\n"
+            "  - type: !!float \"private-marker\"\n"
+            "    drivers: {sandbox: openshell-sandbox}\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("non-string keys", result.stderr)
+        self.assertIn("backend[0] type must be one of", result.stderr)
+        self.assertNotIn("secret-member", result.stderr)
+        self.assertNotIn("private-marker", result.stderr)
+
+    def test_malformed_retained_installation_does_not_leak_values(self):
+        # The parse failure names the line and the reason, never the source
+        # text, which can hold anything an operator pasted into the file.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n  password: hunter2-marker\n  broken: [unclosed\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("hunter2", result.stderr)
+
+    def test_installation_replaced_during_refresh_is_not_checksummed(self):
+        # The retained Installation is validated at load time; a file
+        # replaced while discovery runs must not be checksummed as if it
+        # had been checked.
+        self.prepare()
+        stub = self.directory / "commands" / "oc"
+        stub.write_text(
+            OC_STUB.replace(
+                '    print("cluster-test")',
+                "    with open("
+                "os.path.join(os.environ['OCC_INPUT_DIRECTORY'],"
+                " 'installation.yaml'), 'a') as changed:\n"
+                "        changed.write('# replaced mid-run\\n')\n"
+                "    print(\"cluster-test\")",
+            )
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "refresh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("changed while prepare-inputs was running", result.stderr)
+        stub.write_text(OC_STUB)
+
+    def test_retained_installation_with_unknown_backend_type_refuses(self):
+        # A backend whose type the controller does not recognize is refused
+        # by its own validation; the preflight must not silently skip its
+        # driver members. The refusal names the field and the accepted
+        # types, never the supplied value, which could hold anything an
+        # operator pasted into the file.
+        self.retain_installation(
+            '.backend = [{"id": "legacy", "type": "legacy",'
+            ' "drivers": {"retired_member": "x"}}]'
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backend[0] type must be one of", result.stderr)
+        self.assertNotIn("legacy", result.stderr)
+
+    def test_extraction_fails_loudly_on_an_unextracted_backend_type(self):
+        # A controller revision that adds a backend type must not silently
+        # produce an empty member allowlist for it; the extractor fails
+        # loudly so its extraction is updated with the new type.
+        fixture = self.directory / "fixture-checkout"
+        (
+            fixture / "apps/controller/src/composition"
+        ).mkdir(parents=True)
+        (fixture / "packages/occ/src").mkdir(parents=True)
+        (
+            fixture / "apps/controller/src/composition/installation-config.ts"
+        ).write_text(
+            (
+                REPOSITORY
+                / "apps/controller/src/composition/installation-config.ts"
+            ).read_text()
+        )
+        backends = (REPOSITORY / "packages/occ/src/backends.ts").read_text()
+        # Recognize a new type without adding a member extraction for it.
+        patched = backends.replace(
+            'candidate.type !== "chatgpt" &&',
+            'candidate.type !== "chatgpt" &&\n'
+            '    candidate.type !== "example" &&',
+            1,
+        )
+        self.assertNotEqual(patched, backends, "fixture patched no type chain")
+        (fixture / "packages/occ/src/backends.ts").write_text(patched)
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(fixture)
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("update this extraction", result.stderr)
+
+    def test_installation_restored_during_discovery_is_not_overwritten(self):
+        # The template copy is deferred until after discovery; a retained
+        # file restored while discovery runs is the operator's and must be
+        # checked by a rerun, not overwritten with the template.
+        stub = self.directory / "commands" / "oc"
+        restored = "occ:\n  cluster: operator-restored\n"
+        # The base stub dispatches discovery calls; this one also writes the
+        # restored file when the first discovery call runs.
+        stub.write_text(
+            OC_STUB.replace(
+                '    print("cluster-test")',
+                "    with open("
+                "os.path.join(os.environ['OCC_INPUT_DIRECTORY'],"
+                " 'installation.yaml'), 'w') as appeared:\n"
+                f"        appeared.write({restored!r})\n"
+                "    print(\"cluster-test\")",
+            )
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("appeared in the input directory", result.stderr)
+        self.assertEqual(
+            (self.inputs / "installation.yaml").read_text(),
+            restored,
+            "the template copy overwrote a file restored during discovery",
+        )
+        self.assertFalse(
+            (self.inputs / "values.yaml").exists(),
+            "the abort left partial inputs behind",
+        )
+        stub.write_text(OC_STUB)
+
+    def test_installation_restored_between_staging_and_link_survives(self):
+        # The template is staged under a private name and linked into place
+        # only when the destination is absent; an operator restore landing
+        # immediately before the link must survive, which a plain
+        # check-then-install window could not guarantee.
+        link = self.directory / "commands" / "ln"
+        link.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, sys\n"
+            "# The operator's restore lands right before the real link.\n"
+            "with open(os.path.join(os.environ['OCC_INPUT_DIRECTORY'],"
+            " 'installation.yaml'), 'w') as appeared:\n"
+            "    appeared.write('occ:\\n  cluster: operator-restored\\n')\n"
+            "os.execv('/usr/bin/ln', ['ln'] + sys.argv[1:])\n"
+        )
+        link.chmod(0o700)
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("appeared in the input directory", result.stderr)
+        self.assertEqual(
+            (self.inputs / "installation.yaml").read_text(),
+            "occ:\n  cluster: operator-restored\n",
+            "the link overwrote a file restored after staging",
+        )
+        self.assertFalse(
+            (self.inputs / "values.yaml").exists(),
+            "the abort left partial inputs behind",
+        )
+
+    def test_extraction_fails_loudly_on_a_hyphenated_unextracted_type(self):
+        # A hyphenated backend type literal must not silently fall out of
+        # the type-chain extraction: the guard names it, so the extraction
+        # is updated with the new type instead of refusing valid files.
+        fixture = self.directory / "fixture-checkout"
+        (
+            fixture / "apps/controller/src/composition"
+        ).mkdir(parents=True)
+        (fixture / "packages/occ/src").mkdir(parents=True)
+        (
+            fixture / "apps/controller/src/composition/installation-config.ts"
+        ).write_text(
+            (
+                REPOSITORY
+                / "apps/controller/src/composition/installation-config.ts"
+            ).read_text()
+        )
+        backends = (REPOSITORY / "packages/occ/src/backends.ts").read_text()
+        patched = backends.replace(
+            'candidate.type !== "openshell"\n  ) {',
+            'candidate.type !== "openshell" &&\n'
+            '    candidate.type !== "new-provider"\n'
+            '  ) {',
+            1,
+        )
+        self.assertNotEqual(patched, backends, "fixture patched no type chain")
+        (fixture / "packages/occ/src/backends.ts").write_text(patched)
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(fixture)
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("new-provider", result.stderr)
+        self.assertIn("update this extraction", result.stderr)
+
+    def test_extraction_accepts_an_inline_member_guard(self):
+        # The OpenShell member guard was inline on mainline for a month and
+        # returns to that shape upstream; the chain extraction must read
+        # both forms or prepare-inputs dies on a legitimate checkout.
+        fixture = self.directory / "fixture-checkout"
+        (
+            fixture / "apps/controller/src/composition"
+        ).mkdir(parents=True)
+        (fixture / "packages/occ/src").mkdir(parents=True)
+        (
+            fixture / "apps/controller/src/composition/installation-config.ts"
+        ).write_text(
+            (
+                REPOSITORY
+                / "apps/controller/src/composition/installation-config.ts"
+            ).read_text()
+        )
+        backends = (REPOSITORY / "packages/occ/src/backends.ts").read_text()
+        multiline = """    if (
+      key !== "sandbox" &&
+      key !== "credential_gateway" &&
+      key !== "credential_refresh" &&
+      key !== "credential_proxy" &&
+      key !== "token_service"
+    ) {"""
+        inline = (
+            '    if (key !== "sandbox" && key !== "credential_gateway" && '
+            'key !== "credential_refresh" && key !== "credential_proxy" && '
+            'key !== "token_service") {'
+        )
+        patched = backends.replace(multiline, inline, 1)
+        self.assertNotEqual(patched, backends, "fixture patched no guard")
+        (fixture / "packages/occ/src/backends.ts").write_text(patched)
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(fixture)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        extracted = json.loads(result.stdout)
+        self.assertEqual(
+            extracted["backends"]["openshell"],
+            ["credential_proxy", "sandbox", "token_service"],
+        )
+
+    def test_extraction_excludes_a_bracket_accessed_retirement(self):
+        # TypeScript dot notation cannot name a hyphenated member, so a
+        # retirement of one can only appear as bracket access; it must
+        # still leave the allowlist.
+        fixture = self.directory / "fixture-checkout"
+        (
+            fixture / "apps/controller/src/composition"
+        ).mkdir(parents=True)
+        (fixture / "packages/occ/src").mkdir(parents=True)
+        config = (
+            REPOSITORY / "apps/controller/src/composition/installation-config.ts"
+        ).read_text()
+        retired_block = """      if (
+        backend.drivers.credential_gateway !== undefined ||
+        backend.drivers.credential_refresh !== undefined
+      ) {"""
+        patched_config = config.replace(
+            retired_block,
+            """      if (
+        backend.drivers.credential_gateway !== undefined ||
+        backend.drivers.credential_refresh !== undefined ||
+        backend.drivers["legacy-token"] !== undefined
+      ) {""",
+            1,
+        )
+        self.assertNotEqual(
+            patched_config, config, "fixture patched no retirement block"
+        )
+        (
+            fixture / "apps/controller/src/composition/installation-config.ts"
+        ).write_text(patched_config)
+        backends = (REPOSITORY / "packages/occ/src/backends.ts").read_text()
+        patched_backends = backends.replace(
+            'key !== "sandbox" &&',
+            'key !== "sandbox" &&\n      key !== "legacy-token" &&',
+            1,
+        )
+        self.assertNotEqual(
+            patched_backends, backends, "fixture patched no member chain"
+        )
+        (fixture / "packages/occ/src/backends.ts").write_text(patched_backends)
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(fixture)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        extracted = json.loads(result.stdout)
+        self.assertEqual(
+            extracted["backends"]["openshell"],
+            ["credential_proxy", "sandbox", "token_service"],
+        )
+
+    def test_extraction_reads_every_clause_of_a_member_guard(self):
+        # A second clause in a per-type member guard must be read, not
+        # silently dropped: the guard is consumed whole or the extraction
+        # fails loudly.
+        fixture = self.directory / "fixture-checkout"
+        (
+            fixture / "apps/controller/src/composition"
+        ).mkdir(parents=True)
+        (fixture / "packages/occ/src").mkdir(parents=True)
+        (
+            fixture / "apps/controller/src/composition/installation-config.ts"
+        ).write_text(
+            (
+                REPOSITORY
+                / "apps/controller/src/composition/installation-config.ts"
+            ).read_text()
+        )
+        backends = (REPOSITORY / "packages/occ/src/backends.ts").read_text()
+        patched = backends.replace(
+            'if (key !== "repo") {',
+            'if (key !== "repo" && key !== "audit") {',
+            1,
+        )
+        self.assertNotEqual(patched, backends, "fixture patched no guard")
+        (fixture / "packages/occ/src/backends.ts").write_text(patched)
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(fixture)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        extracted = json.loads(result.stdout)
+        self.assertEqual(extracted["backends"]["github"], ["audit", "repo"])
+
+    def test_valid_first_document_with_malformed_trailing_document_fails(self):
+        # yq emits the first document's keys before failing on a malformed
+        # trailing one; the extraction must stop there instead of feeding a
+        # comparison that passes and leaves partial inputs behind.
+        (self.inputs / "installation.yaml").write_text(
+            "drivers:\n  compute: {id: compute-kubernetes}\n---\ndrivers: [unclosed\n"
+        )
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("does not support", result.stderr)
+        self.assertFalse(
+            self.log.exists() and self.log.read_text(),
+            "oc discovery ran before the parse refusal",
+        )
+        self.assertFalse(
+            (self.inputs / "values.yaml").exists(),
+            "a malformed retained Installation left partial inputs behind",
+        )
+
+    def test_refresh_refuses_drifted_retained_installation(self):
+        # refresh keeps a retained Installation on purpose; when it drifted
+        # away from the current template and fragment after its bootstrap,
+        # the same refusal protects the address refresh before any discovery,
+        # with a remedy that works in refresh mode.
+        self.prepare()
+        self.retain_installation(".drivers.retired_selection = {}")
+        self.log.unlink()
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "refresh")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("retired_selection", result.stderr)
+        self.assertIn("refresh does not regenerate it", result.stderr)
+        self.assertFalse(
+            self.log.exists() and self.log.read_text(),
+            "oc discovery ran before the retained-Installation refusal",
+        )
+
+    def test_retained_installation_from_current_template_passes(self):
+        # Retention itself stays supported: rerunning bootstrap with the
+        # current template's Installation, as after a failed first run with
+        # an operator edit, must keep working.
+        self.retain_installation('.occ.cluster = "cluster-operator"')
+        self.prepare()
+
+    def test_retained_installation_with_fragment_keys_passes(self):
+        # Every completed deployment's Installation carries the fragment's
+        # driver keys (sandbox, token_service) on top of the template's, so
+        # the compatibility check must admit them, not flag them as drift.
+        self.retain_installation(
+            '. *= load("'
+            + str(RHOAI / "manifests/openshift/openshell-installation-fragment.yaml")
+            + '")'
+        )
+        self.prepare()
+
+    def test_retained_installation_with_product_selection_passes(self):
+        # The controller supports optional selections the RHOAI template
+        # omits: a ChatGPT Backend selects service_account at both levels
+        # (docs/reference/backends.md). The refusal compares against the
+        # controller's supported selections, so it must not fire here.
+        self.retain_installation(
+            '.drivers.service_account = '
+            '{"id": "chatgpt-accounts", "configuration": {}} |'
+            ' .backend += [{"id": "chatgpt", "type": "chatgpt",'
+            ' "drivers": {"service_account": "chatgpt-accounts"}}]'
+        )
+        self.prepare()
+
+    def test_malformed_retained_installation_fails_without_false_refusal(self):
+        # A hand-edited retained Installation with a YAML error must fail on
+        # the parse itself, not produce a drift refusal that names valid
+        # selections from a shifted comparison.
+        (self.inputs / "installation.yaml").write_text("drivers: [unclosed")
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("does not support", result.stderr)
+
+    def test_failed_discovery_bootstrap_retry_derives_agent_domain(self):
+        # A bootstrap that fails during oc discovery must not leave template
+        # inputs behind: the rerun would treat their example settings as
+        # operator-retained and skip deriving the agent domain from the
+        # Console host.
+        stub = self.directory / "commands" / "oc"
+        stub.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(1)\n")
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "bootstrap")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(
+            (self.inputs / "values.yaml").exists(),
+            "a failed discovery left a template values.yaml behind",
+        )
+        self.assertFalse(
+            (self.inputs / "installation.yaml").exists(),
+            "a failed discovery left a template installation.yaml behind",
+        )
+        stub.write_text(OC_STUB)
+        self.prepare()
+        domain = self.run_command(
+            "yq", ".agentNativeAdmin.domain", str(self.inputs / "values.yaml")
+        )
+        self.assertEqual(
+            domain.stdout.strip(), "agents.apps.example.test", domain.stderr
+        )
+
+    def test_supported_driver_extraction_matches_the_controller(self):
+        # The refusal derives its allowlists from the checkout's controller
+        # sources through extract-supported-drivers; these pinned
+        # expectations are the drift alarm; update them with the controller
+        # change that moves them.
+        result = self.run_command(
+            str(RHOAI / "scripts/extract-supported-drivers"), str(REPOSITORY)
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        extracted = json.loads(result.stdout)
+        self.assertEqual(
+            extracted["top_level"],
+            [
+                "compute",
+                "configuration",
+                "credential_proxy",
+                "iam",
+                "plugin",
+                "sandbox",
+                "secret",
+                "service_account",
+                "token_service",
+            ],
+        )
+        self.assertEqual(
+            extracted["backends"],
+            {
+                "openshell": ["credential_proxy", "sandbox", "token_service"],
+                "github": ["repo"],
+                "chatgpt": ["service_account"],
+            },
+        )
+        self.assertEqual(extracted["types"], ["chatgpt", "github", "openshell"])
+
     def test_tag_only_image_refuses_before_discovery(self):
         # A mutable tag must never reach the Helm values or the Installation:
         # the refusal has to fire before any oc discovery runs, so the stub's
