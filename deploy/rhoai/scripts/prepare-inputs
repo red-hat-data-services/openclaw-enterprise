@@ -259,6 +259,18 @@ else
     "$OCC_INPUT_DIRECTORY/values.yaml"
 fi
 
+# The copied values and Installation still carry their templates' instructions
+# to replace example values; state which fields this procedure owns. refresh
+# rewrites values.yaml but never installation.yaml, so the Installation's
+# header is labeled once at bootstrap and its bytes stay stable for the
+# checksum a refresh records below.
+if [[ "$mode" == bootstrap ]]; then
+  yq -i '. head_comment = "Installation for the OCE control plane; prepare-inputs filled the runtime images and OpenShift selectors, and README section 4 completes it with the OpenShell fragment merge. prepare-inputs refresh renews the discovered addresses in values.yaml and the egress policy, not in this file."' \
+    "$OCC_INPUT_DIRECTORY/installation.yaml"
+fi
+yq -i '. head_comment = "Helm values for the OCE control plane; prepare-inputs filled the controller image, Console host, database and cluster addresses, and peer selectors. prepare-inputs refresh renews the discovered addresses; a bootstrap rerun also rewrites the bootstrap administrator, API clients, and OpenShift selectors."' \
+  "$OCC_INPUT_DIRECTORY/values.yaml"
+
 # The chart refuses the retired sharedCookieDomain and requires an Agent DNS
 # suffix that shares the Console's cookie scope, even with the launcher off.
 # Keep a domain from retained values; otherwise use agents.<Console parent>.
@@ -269,8 +281,11 @@ if [[ "$values_copied" == true ]] ||
     sub("[:/].*$"; "") | sub("^[^.]+[.]"; "agents."))' "$OCC_INPUT_DIRECTORY/values.yaml"
 fi
 
+# The copied policy still carries the base manifest's instruction to replace
+# its documentation-only values; state that this copy holds discovered ones.
 yq -i '.spec.egress[0].to = (load(strenv(OCC_INPUT_DIRECTORY) + "/api-cidrs.json") | map({"ipBlock":{"cidr":.}})) |
-  .spec.egress[0].ports = load(strenv(OCC_INPUT_DIRECTORY) + "/api-ports.json")' \
+  .spec.egress[0].ports = load(strenv(OCC_INPUT_DIRECTORY) + "/api-ports.json") |
+  . head_comment = "Kubernetes API egress for the OCE control plane; prepare-inputs recorded these discovered endpoints and ports. prepare-inputs refresh updates them after control-plane changes."' \
   "$OCC_INPUT_DIRECTORY/control-plane-kube-api-egress.yaml"
 
 if [[ "$mode" == refresh ]]; then

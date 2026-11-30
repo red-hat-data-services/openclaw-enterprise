@@ -1,5 +1,6 @@
 """Offline proof of the merged Installation shape; no cluster or registry access."""
 
+import hashlib
 import json
 import os
 import re
@@ -835,6 +836,56 @@ class PrepareInputsTests(unittest.TestCase):
             },
         )
         self.assertEqual(extracted["types"], ["chatgpt", "github", "openshell"])
+
+    def test_generated_kube_api_egress_records_discovery(self):
+        # The generated policy must not keep the base manifest's instruction
+        # to replace documentation-only values: prepare-inputs fills them with
+        # discovered endpoints and ports, and says so.
+        self.prepare()
+        policy = (self.inputs / "control-plane-kube-api-egress.yaml").read_text()
+        self.assertNotIn("documentation-only", policy)
+        self.assertIn("prepare-inputs", policy)
+        self.assertIn("10.0.0.1/32", policy)
+        self.assertIn('"port": 6443', policy)
+
+    def test_generated_inputs_label_discovered_fields(self):
+        # The copied values and Installation must not keep their templates'
+        # head instructions to replace example values: prepare-inputs fills
+        # those fields, and README section 4 tells the operator to review
+        # the generated files, where a stale replace instruction invites
+        # editing fields that refresh silently overwrites.
+        self.prepare()
+        for name in ["values", "installation"]:
+            content = (self.inputs / f"{name}.yaml").read_text()
+            self.assertNotIn(
+                "Replace example", content, f"{name}.yaml keeps a replace instruction"
+            )
+            self.assertIn("prepare-inputs", content)
+
+    def test_refresh_succeeds_and_leaves_installation_bytes_stable(self):
+        # A refresh must succeed on a healthy deployment and leave
+        # installation.yaml byte-for-byte unchanged: the recorded checksum
+        # feeds the chart's rollout annotation, so a rewrite that re-records
+        # it would mask an Installation change as a routine address refresh.
+        self.prepare()
+        original = (self.inputs / "installation.yaml").read_bytes()
+        original_digest = hashlib.sha256(original).hexdigest()
+        result = self.run_command(str(RHOAI / "scripts/prepare-inputs"), "refresh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            (self.inputs / "installation.yaml").read_bytes(),
+            original,
+            "refresh rewrote installation.yaml",
+        )
+        for name in ["values", "installation"]:
+            self.assertIn(
+                "prepare-inputs", (self.inputs / f"{name}.yaml").read_text()
+            )
+        recorded = self.run_command(
+            "yq", ".controlPlane.installationChecksum", str(self.inputs / "values.yaml")
+        )
+        self.assertEqual(recorded.returncode, 0, recorded.stderr)
+        self.assertEqual(recorded.stdout.strip(), original_digest)
 
     def test_tag_only_image_refuses_before_discovery(self):
         # A mutable tag must never reach the Helm values or the Installation:
