@@ -1,4 +1,5 @@
 import {
+  inferenceKeyDestination,
   modelProviderRequestApproved,
   normalizeInferenceBaseUrl,
   type StaticKeyTemplateValues,
@@ -95,18 +96,36 @@ export const resolveModelCredentialPreset: NonNullable<
       baseUrl: normalizeInferenceBaseUrl(providerSettings.baseUrl),
       protocol,
     };
-    if (!modelProviderRequestApproved(provider, openAiStaticTemplate)) {
+    // CARRY: also approve an inference route that deploy-time Harness overrides
+    // named explicitly. The resolved provider can otherwise fall back to the
+    // Agent configuration's own provider row, which a caller controls, so only
+    // an override-supplied route (an operator's deploy action) may carry a
+    // static model credential to a custom endpoint. Without this, no new Agent
+    // can use a custom endpoint since authorized_base_url sources were
+    // retired; see https://github.com/openclaw/openclaw-enterprise/issues/7696
+    const overrideBaseUrl = asRecord(asRecord(harness.overrides)?.modelProvider)?.baseUrl;
+    const overrideRoute =
+      typeof overrideBaseUrl === "string" &&
+      normalizeInferenceBaseUrl(overrideBaseUrl) === provider.baseUrl;
+    const bundledRoute = modelProviderRequestApproved(provider, openAiStaticTemplate);
+    if (!bundledRoute && !overrideRoute) {
       return undefined;
     }
+    const template: StaticKeyTemplateValues = bundledRoute
+      ? openAiStaticTemplate
+      : {
+          mode: "static_bearer",
+          destinations: [inferenceKeyDestination(provider.baseUrl, provider.protocol)],
+        };
     const destinations =
       harness.id === "codex" &&
       harness.mode === "dedicated" &&
       providerSettings.supportsStandaloneWebSearch === true
         ? [
-            ...openAiStaticTemplate.destinations,
+            ...template.destinations,
             { method: "POST", host: "api.openai.com", port: 443, path: "/v1/alpha/search" },
           ]
-        : openAiStaticTemplate.destinations;
+        : template.destinations;
     return {
       providerId: selected.provider,
       provider,
