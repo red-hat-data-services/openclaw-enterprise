@@ -8,7 +8,6 @@ syncs never conflict with these fixes.
 
 | Patch                             | Image          | Drop when                               |
 | --------------------------------- | -------------- | --------------------------------------- |
-| `ws-8.23.0-cve-2026-140009.patch` | oce-controller | Upstream main locks ws 8.23.x or newer. |
 
 The runtime image does not apply these patches. It installs the OCE workspace
 dependencies only to compile the repository-credentials client, and it ships
