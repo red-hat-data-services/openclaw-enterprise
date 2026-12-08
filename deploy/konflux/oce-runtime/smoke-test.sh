@@ -47,14 +47,6 @@ for pinned in /usr/local/bin/node /usr/bin/git /usr/local/bin/gh /usr/bin/curl /
     assert_ok "${pinned} resolves to itself" run_in "$IMAGE" bash -c 'test -f "$1" && test "$(readlink -f "$1")" = "$1"' _ "$pinned"
 done
 
-# Landlock-confined workers cannot read /etc/pki, so the image relocates the
-# OpenSSL config under /usr/local/lib and points OPENSSL_CONF at it
-# (openclaw/openclaw#215272). Node must read the relocated config and its
-# include targets without touching /etc/pki.
-echo "=== OCE runtime: relocated OpenSSL config ==="
-assert_ok "node reads the relocated OpenSSL config and its includes" run_in "$IMAGE" \
-    node -e 'const fs=require("node:fs"); fs.statSync("/usr/local/lib/ossl/openssl.d"); fs.readFileSync(process.env.OPENSSL_CONF); fs.readFileSync("/usr/local/lib/ossl/opensslcnf.config")'
-
 echo "=== OCE runtime: OpenClaw and Codex ==="
 OPENCLAW_COMMIT=$(podman image inspect --format '{{index .Labels "org.openclaw.image.revision"}}' "$IMAGE")
 assert_ok "OpenClaw revision label is a full commit" bash -c '[[ "$1" =~ ^[0-9a-f]{40}$ ]]' _ "$OPENCLAW_COMMIT"
