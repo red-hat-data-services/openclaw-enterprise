@@ -115,6 +115,10 @@ export CLUSTER_DNS_DOMAIN="$(oc -n openclaw-system exec deployment/openclaw-ente
 export ENVOY_SERVICE="occ-gateway-$(printf '%s' 'openclaw-system/oce-agent-gateways' | \
   sha256sum | cut -c1-12)"
 export PRIVATE_GATEWAY_HOST="$ENVOY_SERVICE.envoy-gateway-system.svc.$CLUSTER_DNS_DOMAIN"
+# Keep the explicit full hostname. An empty gatewayRouting.private.hostname
+# derives the short ".svc" form, which the sandbox resolver cannot resolve
+# because it has no search domains; Agent deploys then never leave
+# WORKSPACE_NODE_PENDING. See "Troubleshoot Agent deploys" in the agents README.
 yq -i '.gatewayRouting.enabled = true |
   .gatewayRouting.gatewayClassName = "eg" |
   .gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key" |

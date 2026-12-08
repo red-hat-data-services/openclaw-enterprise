@@ -322,3 +322,39 @@ Open the Agent's **Workspace files** tab in OCC. Bootstrap may already provide
 `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, and `USER.md`. Create only missing files
 and edit existing instructions deliberately. Verify the Agent can read them from
 `/sandbox/oce/workspace` during a model turn.
+
+## Troubleshoot Agent deploys
+
+Each entry names a symptom from the deployment logs or the browser, its cause,
+and the recovery. Apply the complete Installation before the first Agent deploy;
+the entries below cover the failure modes that remain.
+
+The worker log keeps the real preparation error even when the deployment status
+shows only `DEPENDENCY_UNAVAILABLE`. Read it with the message field, not the
+generic summary:
+
+```bash
+oc -n openclaw-system logs deployment/openclaw-enterprise-worker |
+  jq -r 'select(.event == "worker.compute-prepare-failed") | .message'
+```
+
+- **Every deploy fails with `KUBERNETES_OWNERSHIP_CONFLICT` and the message
+  "Refusing invalid immutable Kubernetes ConfigMap".** An Installation change
+  after the first deploy attempt renders a different gateway configuration, and
+  the controller refuses to replace the immutable ConfigMap it already wrote.
+  Delete the stale ConfigMap `gateway-<agent>-rev-<hash>` in the tenant
+  namespace, then deploy a fresh revision.
+- **The Agent browser endpoint answers 404 while the native access status
+  reports `available`.** A revision deployed through predecessor recovery does
+  not publish the `/native-browser` Envoy routes. Stop the Agent, wait for
+  `stopped`, and deploy again; the clean deploy publishes the routes.
+- **The deploy stays in `WORKSPACE_NODE_PENDING` and the sandbox logs show
+  `ENOTFOUND` for the private gateway.** The Helm value
+  `gatewayRouting.private.hostname` must be the full cluster DNS name ending in
+  `.svc.cluster.local`. An empty value derives the short `.svc` form, which the
+  sandbox resolver cannot resolve because it has no search domains. See
+  [Enable private Agent routing](../openshift/README.md#enable-private-agent-routing).
+- **A stopped deploy never resumes and the worker polls `GetSandbox` without
+  updating it.** The suspended Sandbox holds a spec the revision cannot replace.
+  Delete the Sandbox custom resource while its pods are absent, stop the Agent,
+  and deploy a fresh revision; the fresh create re-enrolls the workspace node.
