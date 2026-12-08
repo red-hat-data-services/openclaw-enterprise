@@ -57,6 +57,16 @@ oc -n openshift-ingress get pods \
   jq -e '[.items[].status.podIP] | unique |
     if length > 0 and all(type == "string" and (contains(":") | not)) then map(. + "/32")
     else error("expected IPv4 router Pod addresses") end' > "$OCC_INPUT_DIRECTORY/router-cidrs.json"
+# The private Gateway Service name the chart derives from the release defaults.
+# The full hostname must be written explicitly: an empty Helm value derives the
+# short ".svc" form, which the sandbox resolver cannot resolve because it has
+# no search domains. See "Troubleshoot Agent deploys" in the agents README.
+cluster_service_domain=$(oc -n openshift-dns get configmap dns-default -o jsonpath='{.data.Corefile}' |
+  awk '$1 == "kubernetes" { print $2; exit }')
+export PRIVATE_GATEWAY_HOST
+PRIVATE_GATEWAY_HOST="occ-gateway-$(printf '%s' 'openclaw-system/oce-agent-gateways' | sha256sum | cut -c1-12).envoy-gateway-system.svc.$cluster_service_domain"
+[[ "$PRIVATE_GATEWAY_HOST" =~ ^occ-gateway-[a-f0-9]{12}\.envoy-gateway-system\.svc\.[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] ||
+  { echo "Could not derive the private Gateway hostname from openshift-dns/dns-default: $PRIVATE_GATEWAY_HOST" >&2; exit 1; }
 
 values_copied=false
 for name in values installation; do
@@ -108,9 +118,11 @@ if [[ "$mode" == bootstrap ]]; then
     "$OCC_INPUT_DIRECTORY/installation.yaml"
   # Initial install keeps the launcher off until private routing and admin HTTPS are ready.
   # Configure it after Agent deployment; an OAuth Route alone is insufficient.
-  # See deploy/rhoai/README.md#other-profiles.
+  # See deploy/rhoai/README.md#other-profiles. The private Gateway hostname is
+  # written now so enabling routing later never derives the short ".svc" form.
   yq -i '.agentNativeAdmin.enabled = false |
-    .gatewayRouting.enabled = false' "$OCC_INPUT_DIRECTORY/values.yaml"
+    .gatewayRouting.enabled = false |
+    .gatewayRouting.private.hostname = strenv(PRIVATE_GATEWAY_HOST)' "$OCC_INPUT_DIRECTORY/values.yaml"
   yq -i '.drivers.compute.configuration.network.gatewayTrustedProxyCidrs = ["127.0.0.1/32"] |
     .drivers.compute.configuration.network.gatewayClients = [{"namespace":"openclaw-system","podLabels":{
       "app.kubernetes.io/name":"openclaw-enterprise","app.kubernetes.io/instance":"oce","app.kubernetes.io/component":"api"}}] |

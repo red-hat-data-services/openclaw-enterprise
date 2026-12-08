@@ -101,8 +101,10 @@ The digests pin the v1.7.5 chart artifacts. Change a digest only together with
 its version, and refresh both from a trusted registry pull.
 
 Expect the GatewayClass `Accepted` condition to be `True`. Then create a private
-routing key, enable routing, and use the full cluster DNS name for the private
-Gateway; OpenShell's policy resolver cannot use the short `.svc` name.
+routing key and enable routing. `prepare-inputs` writes the private Gateway
+hostname with the full cluster DNS name; keep it, because the chart derives the
+short `.svc` form from an empty value and the sandbox resolver cannot resolve
+that form.
 
 ```bash
 test -e "$OCC_INPUT_DIRECTORY/gateway-api-key" || \
@@ -110,19 +112,16 @@ test -e "$OCC_INPUT_DIRECTORY/gateway-api-key" || \
     > "$OCC_INPUT_DIRECTORY/gateway-api-key")
 oc -n openclaw-system create secret generic occ-private-gateway-key \
   --from-file=occ="$OCC_INPUT_DIRECTORY/gateway-api-key"
-export CLUSTER_DNS_DOMAIN="$(oc -n openclaw-system exec deployment/openclaw-enterprise-api -- \
-  cat /etc/resolv.conf | awk '/^search / { for (i = 2; i <= NF; i++) if ($i ~ /^svc[.]/) { sub(/^svc[.]/, "", $i); print $i; exit } }')"
 export ENVOY_SERVICE="occ-gateway-$(printf '%s' 'openclaw-system/oce-agent-gateways' | \
   sha256sum | cut -c1-12)"
-export PRIVATE_GATEWAY_HOST="$ENVOY_SERVICE.envoy-gateway-system.svc.$CLUSTER_DNS_DOMAIN"
-# Keep the explicit full hostname. An empty gatewayRouting.private.hostname
-# derives the short ".svc" form, which the sandbox resolver cannot resolve
-# because it has no search domains; Agent deploys then never leave
-# WORKSPACE_NODE_PENDING. See "Troubleshoot Agent deploys" in the agents README.
+# An empty hostname leaves Agent deploys in WORKSPACE_NODE_PENDING; see
+# "Troubleshoot Agent deploys" in the agents README.
+yq -e '(.gatewayRouting.private.hostname // "") != ""' \
+  "$OCC_INPUT_DIRECTORY/values.yaml" >/dev/null ||
+  { echo 'gatewayRouting.private.hostname is empty; run prepare-inputs bootstrap.' >&2; exit 1; }
 yq -i '.gatewayRouting.enabled = true |
   .gatewayRouting.gatewayClassName = "eg" |
-  .gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key" |
-  .gatewayRouting.private.hostname = strenv(PRIVATE_GATEWAY_HOST)' \
+  .gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key"' \
   "$OCC_INPUT_DIRECTORY/values.yaml"
 helm upgrade --install oce "$OCE_CHECKOUT/deploy/helm/openclaw-enterprise" \
   --namespace openclaw-system -f "$OCC_INPUT_DIRECTORY/values.yaml" \
@@ -146,20 +145,20 @@ oc -n envoy-gateway-system get service "$ENVOY_SERVICE"
 oc -n openclaw-system get gateway oce-agent-gateways
 ```
 
-Update the Installation with Compute `gatewayRouting`, remove the direct
-`gatewayClients` entry, set the pod network CIDR, replace the startup Secret,
-and restart OCC:
+Routing is chart-managed: it lives in the Helm values only. Never add a Compute
+`gatewayRouting` block to the Installation; the chart rejects it. Remove the
+direct `gatewayClients` entry, set the pod network CIDR as the Agent Gateways'
+trusted proxy range, replace the startup Secret, and restart OCC. The chart's
+initialization job validates this routed Installation shape; the offline
+`validate-installation` script cannot, because it does not see the chart's
+routing settings and requires a `gatewayClients` entry the chart replaces.
 
 ```bash
 export POD_NETWORK_CIDR="$(oc get network.config.openshift.io cluster \
   -o jsonpath='{.spec.clusterNetwork[0].cidr}')"
-yq -i '.drivers.compute.configuration.gatewayRouting = {
-  "gatewayName":"oce-agent-gateways","gatewayNamespace":"openclaw-system",
-  "envoyNamespace":"envoy-gateway-system","hostname":strenv(PRIVATE_GATEWAY_HOST)} |
-  del(.drivers.compute.configuration.network.gatewayClients) |
+yq -i 'del(.drivers.compute.configuration.network.gatewayClients) |
   .drivers.compute.configuration.network.gatewayTrustedProxyCidrs = [strenv(POD_NETWORK_CIDR)]' \
   "$OCC_INPUT_DIRECTORY/installation.yaml"
-deploy/rhoai/scripts/validate-installation "$OCC_INPUT_DIRECTORY/installation.yaml"
 oc -n openclaw-system create secret generic occ-installation-startup \
   --from-file=installation.yaml="$OCC_INPUT_DIRECTORY/installation.yaml" \
   --dry-run=client -o json | jq '{data:.data}' | \

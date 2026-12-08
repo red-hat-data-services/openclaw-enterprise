@@ -1,5 +1,6 @@
 """Offline proof of the merged Installation shape; no cluster or registry access."""
 
+import hashlib
 import json
 import os
 import re
@@ -15,7 +16,7 @@ CONTROLLER_IMAGE = "registry.example.test/oce/controller@sha256:" + "a" * 64
 RUNTIME_IMAGE = "registry.example.test/oce/runtime@sha256:" + "b" * 64
 OPENSHELL_SERVICE_IP = "10.128.0.10"
 
-# Dispatches prepare-inputs' six discovery calls; anything else fails loudly.
+# Dispatches prepare-inputs' seven discovery calls; anything else fails loudly.
 OC_STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["OC_TEST_LOG"], "a") as log:
@@ -34,6 +35,10 @@ elif "endpointslices" in arguments:
     }]}))
 elif "openshift-ingress" in arguments:
     print(json.dumps({"items": [{"status": {"podIP": "10.128.0.9"}}]}))
+elif "openshift-dns" in arguments and "configmap" in arguments:
+    print(".:5353 {\\n    bufsize 1232\\n}\\n")
+    print("    kubernetes cluster.local in-addr.arpa ip6.arpa {")
+    print("        pods insecure\\n    }")
 else:
     sys.exit("unexpected oc call: " + " ".join(arguments))
 """
@@ -188,6 +193,26 @@ class PrepareInputsTests(unittest.TestCase):
         result = self.run_command("yq", "-o=json", ".", str(path))
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def test_bootstrap_fills_private_gateway_hostname(self):
+        # An empty gatewayRouting.private.hostname makes the chart derive the
+        # short ".svc" form, which the sandbox resolver cannot resolve because
+        # it has no search domains; Agent deploys then never leave
+        # WORKSPACE_NODE_PENDING. Bootstrap must write the full name derived
+        # from the cluster's DNS ConfigMap, so enabling routing later cannot
+        # regress to the short form.
+        self.prepare()
+        values = self.yaml_document(self.inputs / "values.yaml")
+        expected = (
+            "occ-gateway-"
+            + hashlib.sha256(b"openclaw-system/oce-agent-gateways").hexdigest()[:12]
+            + ".envoy-gateway-system.svc.cluster.local"
+        )
+        self.assertEqual(
+            values["gatewayRouting"]["private"]["hostname"],
+            expected,
+        )
+        self.assertEqual(values["gatewayRouting"]["enabled"], False)
 
     def test_merged_installation_selects_default_gateway_profile(self):
         self.prepare()
