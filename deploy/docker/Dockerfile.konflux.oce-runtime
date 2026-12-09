@@ -1,5 +1,5 @@
-ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24@sha256:8f84afdcdfc1f7cef10608df5057148aee01cccaf68fb4dffe9f1ccb566227e7
-ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder@sha256:89bcad790cfa31b5acdfd3a61a4f0696e917d6e7ed3da8d7ad46ef29cf8bccb0
+ARG BASE_IMAGE=registry.access.redhat.com/hi/nodejs:24@sha256:91ab0e159929b01e25a100b40af968145d8afd570fa2a032fe5db116ebf8150a
+ARG BUILDER_IMAGE=registry.access.redhat.com/hi/nodejs:24-builder@sha256:6893553cc9ff0cb4a5edc99c3099372bf9cca012c09da6de43cc259fd31bc86e
 
 # OpenClaw Enterprise (OCE) runtime image on Hummingbird.
 #
