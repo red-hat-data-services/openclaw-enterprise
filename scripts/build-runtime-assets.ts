@@ -251,6 +251,10 @@ async function writeDependencyInputs(root: string, output: string): Promise<void
       await cp(join(root, name), join(output, name), { recursive: true });
     }
   }
+  // Fork: the Konflux runtime image bundles diagnostics-otel
+  // (deploy/konflux/recipe-patches/runtime/plugin-ids.patch). The Debian recipe
+  // build does not bundle it; the extra dependency closure it installs is
+  // unused there.
   const selected = execFileSync(
     process.execPath,
     [
@@ -367,7 +371,27 @@ async function pruneUnusedDependencies(root: string): Promise<void> {
   }
 }
 
-async function packageRuntime(root: string, output: string, manifestPath: string): Promise<void> {
+// Fork: the Konflux assembly bundles diagnostics-otel next to codex and slack;
+// plugin-ids.patch passes that list to `package`. The upstream recipe invokes
+// `package` without the argument, so its provenance keeps matching the
+// plugins it actually bundles.
+function bundledPlugins(argument: string | undefined): string[] {
+  if (argument === undefined) {
+    return ["codex", "slack"];
+  }
+  const parsed: unknown = JSON.parse(argument);
+  if (!Array.isArray(parsed) || parsed.some((plugin) => typeof plugin !== "string")) {
+    throw new Error("Expected a JSON array of bundled plugin ids.");
+  }
+  return parsed;
+}
+
+async function packageRuntime(
+  root: string,
+  output: string,
+  manifestPath: string,
+  plugins: string[],
+): Promise<void> {
   const source = await readOpenclawSource(manifestPath);
   if (process.env.GIT_COMMIT !== source.commit) {
     throw new Error("GIT_COMMIT must match the OpenClaw source manifest");
@@ -422,7 +446,7 @@ async function packageRuntime(root: string, output: string, manifestPath: string
         packageManager,
         platform: process.platform,
         architecture: process.arch,
-        plugins: ["codex", "diagnostics-otel", "slack"],
+        plugins,
       },
       null,
       2,
@@ -450,7 +474,7 @@ async function inventoryFinalImage(
   await writeFile(provenancePath, `${JSON.stringify(provenance, null, 2)}\n`);
 }
 
-const [command, sourceRoot, output, manifestPath] = process.argv.slice(2);
+const [command, sourceRoot, output, manifestPath, pluginsJson] = process.argv.slice(2);
 const usage = "Expected inputs, package, or inventory with source root and output directory.";
 if (sourceRoot === undefined || output === undefined) {
   throw new Error(usage);
@@ -462,7 +486,7 @@ if (command === "inputs") {
   if (!manifestPath) {
     throw new Error("Runtime packaging requires the OpenClaw source manifest path");
   }
-  await packageRuntime(root, output, manifestPath);
+  await packageRuntime(root, output, manifestPath, bundledPlugins(pluginsJson));
 } else if (command === "inventory") {
   if (manifestPath === undefined) {
     throw new Error("Runtime inventory requires the download client selection path");

@@ -59,6 +59,26 @@ assert_ok "codex --version matches OPENAI_CODEX_VERSION" \
     grep -qxF "codex-cli ${CODEX_VERSION}" <<< "$CODEX_OUTPUT"
 assert_ok "Codex plugin is bundled" podman run --rm "$IMAGE" test -f /app/dist/extensions/codex/openclaw.plugin.json
 assert_ok "Diagnostics OpenTelemetry plugin is bundled" podman run --rm "$IMAGE" test -f /app/dist/extensions/diagnostics-otel/openclaw.plugin.json
+# The Konflux assembly bundles this plugin (plugin-ids recipe patch); the CI
+# lane's startup test no longer covers it, because that lane builds the
+# unpatched upstream recipe. Prove the entry point and dependencies here.
+assert_ok "Diagnostics OpenTelemetry plugin entry point and dependencies resolve" podman run --rm "$IMAGE" node -e '
+  const fs = require("node:fs");
+  const root = "/app/dist/extensions/diagnostics-otel";
+  fs.statSync(`${root}/index.js`);
+  const manifest = JSON.parse(fs.readFileSync(`${root}/package.json`, "utf8"));
+  for (const name of Object.keys(manifest.dependencies ?? {})) {
+    require.resolve(name, { paths: [root] });
+  }
+'
+assert_ok "OpenClaw discovers the bundled diagnostics-otel plugin" podman run --rm "$IMAGE" node -e '
+  const output = require("node:child_process").execFileSync(
+    process.execPath, ["/app/openclaw.mjs", "plugins", "list", "--json"], { encoding: "utf8" });
+  const parsed = JSON.parse(output);
+  const plugin = parsed.plugins.find((entry) => entry.id === "diagnostics-otel");
+  if (plugin?.origin !== "bundled" || plugin?.source !== "/app/node_modules/openclaw/dist/extensions/diagnostics-otel/index.js") process.exit(1);
+  if (parsed.diagnostics.some((entry) => entry.pluginId === "diagnostics-otel" && (entry.level === "warn" || entry.level === "error"))) process.exit(1);
+'
 assert_ok "Slack plugin is bundled" podman run --rm "$IMAGE" test -f /app/dist/extensions/slack/openclaw.plugin.json
 assert_ok "ws resolves from /app" podman run --rm "$IMAGE" \
     node -e 'if (typeof require("ws") !== "function") process.exit(1)'
