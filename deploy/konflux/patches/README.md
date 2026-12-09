@@ -27,6 +27,5 @@ The build fails with the name of the patch. Check upstream main:
   git apply --check deploy/konflux/patches/<name>.patch
   ```
 
-A change to `deploy/docker/Dockerfile.konflux.oce-controller` also needs
-`python3 deploy/konflux/oce_pins.py --ported controller`; adding or
-regenerating a patch does not.
+Patches apply inside the assembled build, so adding or regenerating one
+needs nothing beyond a green `python3 deploy/konflux/assemble.py --check`.
