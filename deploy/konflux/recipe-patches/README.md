@@ -36,3 +36,10 @@ To regenerate a stale patch: edit the recipe to the desired state, capture the
 change with `git diff -- <recipe> > deploy/konflux/recipe-patches/<image>/<patch>`,
 then restore the recipe with `git restore <recipe>`. Verify with
 `python3 deploy/konflux/assemble.py --check`.
+
+When the patch applies on top of earlier patches (the assembler applies them in
+sorted filename order, as the table notes), generate the diff against that
+baseline: copy the recipe to a scratch directory, `git apply` every earlier
+patch in this directory in sorted order, edit, and diff against the scratch
+base. The committed patch fails `git apply` against the raw recipe; that is
+expected, and `--check` is the judge because it applies the series in order.
