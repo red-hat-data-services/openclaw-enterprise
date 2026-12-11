@@ -191,6 +191,9 @@ Then refresh **Namespaces** in OCC and wait for **Ready** before deploying.
 
 ## Prepare the Agent Gateway
 
+The [Agent reconciler](../openshift/agent-reconciler/README.md) performs this step
+for Agents in OCC-managed Namespaces when the cluster administrator enables it.
+
 After the teammate sends the Agent ID, use the
 [ServiceAccount names derived from the Agent ID](README.md#create-the-configuration-and-agent)
 and set `GATEWAY_NAMESPACE` to the Agent's backing Kubernetes namespace.

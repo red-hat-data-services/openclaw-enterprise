@@ -30,19 +30,24 @@ If you need your own Namespace and **Create Namespace** is missing from the
    Select **Enable browser chat** if the Installation has
    [OCC browser access](native-admin.md) enabled.
 2. Select **Create Agent**. If the form offers **Save Agent draft**, save
-   the draft. Send the Agent ID to the OpenShift administrator so they can
+   the draft. If your cluster uses the
+   [Agent reconciler](../openshift/agent-reconciler/README.md), it grants the
+   Gateway's OpenShift permission during deployment. For manual setup, send
+   the Agent ID to the OpenShift administrator to
    [prepare its Gateway](dedicated-namespaces.md#prepare-the-agent-gateway).
 3. If first-time provisioning starts, watch the **Deployment** tab. For a
-   saved draft, choose **Open draft → Deploy new version** after the OpenShift
-   administrator admits the Gateway and helps set up any required
+   saved draft, choose **Open draft → Deploy new version**. If your cluster uses
+   manual setup, wait for the OpenShift administrator to admit the Gateway
+   before deploying the draft. Ask the OpenShift
+   administrator to set up any required
    [model endpoint access](README.md#allow-the-model-endpoint-for-the-agent).
    For a failed first deployment, follow
    [the recovery guidance for the existing Agent](../../../../docs/reference/console/create-and-deploy.md#create-an-agent).
-4. After deployment succeeds, check browser access. If the cluster uses
-   per-Agent ingress, ask the OpenShift administrator to
-   [publish the Agent's browser endpoint](native-admin.md#publish-the-agents-admin-endpoint)
-   and wait for its certificate. Then select **Open Agent UI** and send a test
-   message. OCC checks your Owner Role's `agent:administer` permission.
+4. After deployment succeeds, wait for the browser endpoint to be ready.
+   If the cluster uses manual per-Agent ingress, ask an OpenShift administrator
+   to [publish it](native-admin.md#publish-the-agents-admin-endpoint).
+   Select **Open Agent UI** and send a test message. OCC checks your Owner
+   Role's `agent:administer` permission.
 
 For a custom model endpoint, use the settings in
 [Native Agent with a custom model endpoint](native-custom-endpoint.md).
