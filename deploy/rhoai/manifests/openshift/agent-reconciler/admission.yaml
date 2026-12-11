@@ -1,0 +1,227 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-worker-objects
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [serviceaccounts]
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+  matchConditions:
+    - name: gateway-in-canonical-namespace
+      expression: >-
+        request.namespace.matches('^oce-[0-9a-f]{15}$') &&
+        object.metadata.name.matches(request.resource.resource == 'deployments' ?
+          '^gateway-[0-9a-f]{12}$' : '^(gateway|agent)-[0-9a-f]{12}$')
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:openclaw-system:openclaw-enterprise-worker' ||
+        (request.resource.resource == 'serviceaccounts' && oldObject != null &&
+        (has(object.metadata.labels) ? object.metadata.labels : {}) ==
+          (has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}) &&
+        (has(object.metadata.annotations) ? object.metadata.annotations : {}) ==
+          (has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}))
+      message: OCC's worker owns the Gateway Deployment and ServiceAccount identity.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-worker-objects
+spec:
+  policyName: oce-agent-reconciler-worker-objects
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-scc
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [rbac.authorization.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [rolebindings]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:openclaw-system:oce-agent-reconciler'
+  validations:
+    - expression: >-
+        namespaceObject != null && !has(namespaceObject.metadata.deletionTimestamp) &&
+        request.namespace.matches('^oce-[0-9a-f]{15}$') &&
+        has(namespaceObject.metadata.annotations) &&
+        'openclaw.dev/namespace-id' in namespaceObject.metadata.annotations &&
+        !('openclaw.dev/namespace-lifecycle' in namespaceObject.metadata.annotations) &&
+        has(namespaceObject.metadata.labels) &&
+        namespaceObject.metadata.labels['app.kubernetes.io/managed-by'] == 'openclaw-enterprise' &&
+        namespaceObject.metadata.labels['openclaw.dev/namespace'] == namespaceObject.metadata.annotations['openclaw.dev/namespace-id']
+      message: The Gateway SCC grant applies only to active OCC-managed Namespaces.
+    - expression: >-
+        object.roleRef.apiGroup == 'rbac.authorization.k8s.io' &&
+        object.roleRef.kind == 'ClusterRole' && object.roleRef.name == 'oce-fixed-uid-1000-agent-gateway' &&
+        size(object.subjects) == 1 && object.subjects[0].kind == 'ServiceAccount' &&
+        object.subjects[0].namespace == request.namespace &&
+        object.subjects[0].name.matches('^(gateway|agent)-[0-9a-f]{12}$') &&
+        object.metadata.name == 'oce-agent-scc-' + object.subjects[0].name &&
+        size(object.metadata.ownerReferences) == 1 &&
+        object.metadata.ownerReferences[0].apiVersion == 'v1' &&
+        object.metadata.ownerReferences[0].kind == 'ServiceAccount' &&
+        object.metadata.ownerReferences[0].name == object.subjects[0].name
+      message: Bind the fixed-UID Gateway SCC to exactly one Gateway ServiceAccount.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-scc
+spec:
+  policyName: oce-agent-reconciler-scc
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-ingress
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [ingresses]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:openclaw-system:oce-agent-reconciler'
+  variables:
+    - name: hostname
+      expression: >-
+        'agent-' + object.metadata.name.substring(18) + '.' + params.data['OCC_BROWSER_DOMAIN']
+  validations:
+    - expression: >-
+        request.namespace == 'openclaw-system' &&
+        object.metadata.name.matches('^occ-agent-browser-[0-9a-f]{32}$') &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'oce-agent-reconciler'
+      message: Manage only the add-on's browser resources in openclaw-system.
+    - expression: >-
+        (object.spec.ingressClassName == 'openshift-default' && !has(object.spec.defaultBackend) &&
+          size(object.spec.rules) == 1 && size(object.spec.tls) == 1 &&
+          params.data['OCC_BROWSER_DOMAIN'] != '' && object.spec.rules[0].host == variables.hostname &&
+          object.spec.tls[0].hosts == [object.spec.rules[0].host] &&
+          object.spec.tls[0].secretName == object.metadata.name &&
+          size(object.spec.rules[0].http.paths) == 1 &&
+          object.spec.rules[0].http.paths[0].path == '/' &&
+          object.spec.rules[0].http.paths[0].pathType == 'Prefix' &&
+          object.spec.rules[0].http.paths[0].backend.service.name == 'openclaw-enterprise-api' &&
+          object.spec.rules[0].http.paths[0].backend.service.port.number == 8080)
+      message: Publish only an exact Agent hostname to the OCC API.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-ingress
+spec:
+  policyName: oce-agent-reconciler-ingress
+  paramRef:
+    name: oce-agent-reconciler
+    namespace: openclaw-system
+    parameterNotFoundAction: Deny
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-certificate
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [cert-manager.io]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [certificates]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:openclaw-system:oce-agent-reconciler'
+  variables:
+    - name: hostname
+      expression: >-
+        'agent-' + object.metadata.name.substring(18) + '.' + params.data['OCC_BROWSER_DOMAIN']
+  validations:
+    - expression: >-
+        request.namespace == 'openclaw-system' &&
+        object.metadata.name.matches('^occ-agent-browser-[0-9a-f]{32}$') &&
+        object.metadata.labels['app.kubernetes.io/managed-by'] == 'oce-agent-reconciler'
+      message: Manage only the add-on's browser resources in openclaw-system.
+    - expression: >-
+        (object.spec.secretName == object.metadata.name && size(object.spec.dnsNames) == 1 &&
+          params.data['OCC_BROWSER_DOMAIN'] != '' && object.spec.dnsNames[0] == variables.hostname &&
+          object.spec.issuerRef.kind == 'Issuer' && object.spec.issuerRef.name == 'occ-public-http01' &&
+          (!has(object.spec.issuerRef.group) || object.spec.issuerRef.group == 'cert-manager.io') &&
+          !has(object.spec.commonName) && (!has(object.spec.isCA) || !object.spec.isCA) &&
+          !has(object.spec.ipAddresses) && !has(object.spec.uris) && !has(object.spec.emailAddresses))
+      message: Issue only the Agent hostname through the installation's HTTP-01 Issuer.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-certificate
+spec:
+  policyName: oce-agent-reconciler-certificate
+  paramRef:
+    name: oce-agent-reconciler
+    namespace: openclaw-system
+    parameterNotFoundAction: Deny
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-cleanup
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [ingresses]
+      - apiGroups: [cert-manager.io]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [certificates]
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [DELETE]
+        resources: [secrets]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:openclaw-system:oce-agent-reconciler'
+  validations:
+    - expression: >-
+        request.namespace == 'openclaw-system' &&
+        oldObject.metadata.name.matches('^occ-agent-browser-[0-9a-f]{32}$') &&
+        oldObject.metadata.labels['app.kubernetes.io/managed-by'] == 'oce-agent-reconciler' &&
+        (request.resource.resource != 'secrets' || dyn(oldObject).type == 'kubernetes.io/tls')
+      message: Manage only the add-on's browser resources in openclaw-system.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-cleanup
+spec:
+  policyName: oce-agent-reconciler-cleanup
+  validationActions: [Deny]

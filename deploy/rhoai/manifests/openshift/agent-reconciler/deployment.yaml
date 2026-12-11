@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oce-agent-reconciler
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: oce-agent-reconciler
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: oce-agent-reconciler
+    spec:
+      serviceAccountName: oce-agent-reconciler
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reconcile
+          image: registry.access.redhat.com/ubi9/python-312-minimal@sha256:991a86cce2521b609c0e5f887a3630ca0b1c61bf47e7fb49db37bb406c7b6a25
+          command: [python3, -B, -u, /opt/reconciler/reconcile.py]
+          env:
+            - name: OCC_INSTALLATION_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_INSTALLATION_ID
+            - name: OCC_BROWSER_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_BROWSER_DOMAIN
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 96Mi
+          volumeMounts:
+            - name: reconciler
+              mountPath: /opt/reconciler
+              readOnly: true
+      volumes:
+        - name: reconciler
+          configMap:
+            name: oce-agent-reconciler

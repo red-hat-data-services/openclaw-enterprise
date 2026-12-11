@@ -438,7 +438,8 @@ from the Agent's OCC page.
 
 For teammates who already sign in with Keycloak,
 [set up Namespace creator access](manifests/agents/dedicated-namespaces.md).
-Then share [Create an Agent in a dedicated Namespace](manifests/agents/create-agent-in-dedicated-namespace.md).
+To automate the per-Agent OpenShift steps, enable the
+[Agent reconciler](manifests/openshift/agent-reconciler/README.md). Then share [Create an Agent in a dedicated Namespace](manifests/agents/create-agent-in-dedicated-namespace.md).
 
 ## Optional: OpenShell dashboard and Keycloak
 
