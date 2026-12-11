@@ -150,15 +150,17 @@ pull request once main has the pins. Pushes made with the workflow token start
 no workflows, so the job dispatches the pins check on its branch, and the
 Konflux builds on that pull request may need a maintainer to close and reopen it.
 
-## The carried upstream commit
+## The upstream merge on this branch
 
-The `CARRY` commit on this branch cherry-picks upstream
-[e4d5307a3d](https://github.com/openclaw/openclaw-enterprise/commit/e4d5307a3d),
-the merged form of [PR 8532](https://github.com/openclaw/openclaw-enterprise/pull/8532)
-(build the controller and runtime images on a base other than Debian). The next
-upstream sync brings the same content through `upstream/main`, at which point the
-carry is content the fork already has and the sync merges cleanly; a later rebase
-can drop it.
+This branch merges `upstream/main` through
+[0665130550](https://github.com/openclaw/openclaw-enterprise/commit/066513055089a6f5f3123afedfd881fd00e3934d),
+which contains the merged [PR 8532](https://github.com/openclaw/openclaw-enterprise/pull/8532)
+(build the controller and runtime images on a base other than Debian), and
+records that upstream commit in `OCE_UPSTREAM_COMMIT` in both build-args.conf
+files. The merge took the recipes as upstream wrote them, dropping the fork's
+old in-recipe edits the same way the assembly's recipe-patch mechanism now owns
+that content. The next regular sync after this lands merges cleanly: the
+upstream content is identical on both sides.
 
 ## Status
 
