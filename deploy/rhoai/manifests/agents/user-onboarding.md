@@ -13,6 +13,7 @@ intend to deploy.
 | Create or disable an OCC account, or link a Keycloak identity                                 | OCC Installation administrator | `installation:administer`. Linking and disabling also require authority over the target account's grants.                                                                                                                                        |
 | Share an Agent or manage IAM in its Namespace                                                 | OCC Installation administrator | `installation:administer` and `namespace:read`. Creating a binding also requires `read` on its target.                                                                                                                                           |
 | Enable **Policy editing** on an Agent                                                         | OCC Installation administrator | `installation:administer` and `agent:administer` on that Agent.                                                                                                                                                                                  |
+| Manage Installation settings in OCC                                                           | OCC Installation administrator | `installation:administer` on the Installation.                                                                                                                                                                                                   |
 | Install or upgrade OCE and OpenShell, configure OCC SSO, or change the network policy ceiling | OpenShift cluster access       | Access to update the Helm release, its startup configuration and the affected cluster resources.                                                                                                                                                 |
 | Prepare a backing Kubernetes namespace or admit an Agent Gateway                              | OpenShift cluster access       | Apply the tenant RoleBindings, Gateway ServiceAccount permissions, and required network policies.                                                                                                                                                |
 | Check a Kubernetes namespace stuck terminating                                                | OpenShift cluster access       | Read the backing namespace's status, finalizers, and remaining resources.                                                                                                                                                                        |
@@ -20,8 +21,10 @@ intend to deploy.
 | Use **Open chat**, edit workspace files, or stop an Agent                                     | Regular OCC user               | `namespace:read`, `agent:read`, and `agent:operate`.                                                                                                                                                                                             |
 | Use **Open Agent UI** to administer one Agent's native Gateway                                | Regular OCC user               | `namespace:read`, `agent:read`, and `agent:administer`.                                                                                                                                                                                          |
 | Create a Namespace and deploy your own Agent                                                  | Regular OCC user               | `namespace:create` and the configured [Owner Role](dedicated-namespaces.md#2-grant-namespace-creation-to-the-teammates). The Owner Role grants `agent:create` and access to Configurations, Presets, and model credentials in the new Namespace. |
-| Edit an Agent's Configuration and deploy a new version                                        | Regular OCC user               | `agent:update`, `agent:deploy`, `agent_revision:read`, `configuration:read`, `configuration:update`, and `credential_source:operate` on Sources in use. See [maintainer grants](#give-a-maintainer-control-of-one-agent) for dependencies.       |
-| Save or apply OpenShell network rules within the Installation ceiling                         | Regular OCC user               | `agent:manage_policy`, `sandbox_policy:read`, and `sandbox_policy:update`, after an OCC Installation administrator enables editing on the Agent.                                                                                                 |
+| Read or edit an Agent's native Configuration in OCC                                           | Regular OCC user               | `configuration:read` on the Agent's Configuration. Add `configuration:update` to edit in **Draft → Configuration**. See [maintainer grants](#give-a-maintainer-control-of-one-agent) for credential dependencies.                                |
+| Deploy saved settings and inspect versions                                                    | Regular OCC user               | `agent:deploy` and `agent_revision:read` on the Agent. Grant `agent:update` for changes to Agent settings.                                                                                                                                       |
+| Read OpenShell policy and inspect observed denials                                            | Regular OCC user               | `agent:read` and `sandbox_policy:read`. Grant `agent:read_logs` to see denials. Use **Policy denials** on a deployed version.                                                                                                                    |
+| Save or apply OpenShell network rules within the Installation ceiling                         | Regular OCC user               | `agent:manage_policy`, `sandbox_policy:read`, and `sandbox_policy:update`. An OCC Installation administrator enables **Policy editing** on the Agent first.                                                                                      |
 | Delete an Agent or an empty OCC Namespace                                                     | Regular OCC user               | `agent:delete` or `namespace:delete` on the target. OCC handles teardown of resources it owns.                                                                                                                                                   |
 
 Manage Keycloak users, group membership, and passwords with an administrator
@@ -105,41 +108,45 @@ See [creator binding scopes](../../../../docs/reference/authorization/default-us
 
 ### Give a maintainer control of one Agent
 
-Use a Configuration dedicated to that Agent. Changes to a shared Configuration
-can affect every Agent that uses it on its next deployment. Give the maintainer
-the Agent permissions above and the following resource permissions.
+Use a Configuration dedicated to the Agent. Changes to a shared Configuration
+can affect each Agent that uses it on its next deployment.
 
-| Target                                                       | Permissions                                                                                           |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| The Agent's Configuration                                    | `configuration:read` and `configuration:update`                                                       |
-| The Agent's versions and deployment status                   | `agent_revision:read`                                                                                 |
-| The Agent's SandboxPolicy                                    | `sandbox_policy:read` and `sandbox_policy:update`                                                     |
-| Credential Sources the maintainer must use to save or deploy | Exact `credential_source:operate`. Add `read` when the maintainer needs metadata or selection in OCC. |
-| A ServiceAccount associated with the Agent                   | Exact `service_account:read`, when applicable                                                         |
-| A Preset the maintainer must inspect                         | Exact `preset:read`, when applicable                                                                  |
+| Target                               | Grants for a maintainer                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| The Agent's Namespace                | `namespace:read` for discovery.                                                                                                             |
+| The exact Agent                      | `agent:read`, `agent:update`, and `agent:deploy` for settings and deployment. Add `agent_revision:read` for versions and deployment status. |
+| The Agent's Configuration            | `configuration:read` and `configuration:update`. Edit it in **Draft → Configuration** and select **Deploy new version** to apply changes.   |
+| The Agent's OpenShell network policy | `agent:manage_policy`, `sandbox_policy:read`, and `sandbox_policy:update`. Add `agent:read_logs` to review denials.                         |
+| Credential Sources the Agent uses    | `credential_source:operate` on each Source required to save or deploy. Add `credential_source:read` to view or select a Source in OCC.      |
+| Presets or ServiceAccounts in use    | Exact `preset:read` or `service_account:read` when needed.                                                                                  |
+| The Agent's native Admin UI          | Add `agent:administer` when the maintainer needs **Open Agent UI**.                                                                         |
 
-With native IAM, put `agent_revision:read` and the SandboxPolicy permissions in
-the same Role as the Agent permissions and bind it once to the Agent. OCC uses
-that Agent binding for those child resources, including future revisions. Use
-exact bindings for the Configuration and dependencies. Grant `agent:delete`
-on the Agent only when the maintainer is also responsible for removing it.
+With native IAM, bind the Agent, Agent revision, and SandboxPolicy permissions
+in one Role on the exact Agent. That binding covers its policy and future
+versions. Bind the Configuration and its dependencies on their exact resources.
+Use the IAM API or CLI to grant this access to selected maintainers of a shared
+Agent. **Share Agent** adds Namespace discovery and native Admin UI access.
 See [scopes and deployment checks](../../../../docs/reference/cheatsheets/permissions.md#resources-and-scopes).
 
-**Share Agent** in the Console creates discovery and native admin grants. Use
-the IAM API or CLI to add the other maintainer permissions. Keep Gateway
-managed mode enabled. The maintainer edits the native Configuration in the
-OCC draft and selects **Deploy new version** to apply it. The native admin UI
-opens through **Open Agent UI** and uses `operator.admin`. See
-[Gateway managed mode](../../../../docs/reference/agents/gateway-managed-mode.md).
+For Agents a teammate creates, the documented [Owner Role](dedicated-namespaces.md#2-grant-namespace-creation-to-the-teammates)
+includes the Configuration and policy permissions. For an Agent with an
+existing owner, add any missing exact resource bindings.
 
-For OpenShell networking, an Installation administrator first enables policy
-editing for the Agent. It requires `administer` on the Installation and the
-Agent. The maintainer can then review recommendations, validate and save
-additions, and apply them to a supported running version. OCC checks the full
-requested rule against `sandboxNetworkPolicyCeiling` at admission. The worker
-checks the current ceiling again before live application. Changing the ceiling
-requires access to the Installation startup configuration.
+An OCC Installation administrator enables **Policy editing** for each Agent
+on its **Policy denials** tab. This step also applies to newly created Agents.
+The switch requires `installation:administer` and `agent:administer` on that
+Agent. Administrators can also set
+[the same switch through the OCC API](../../../../docs/reference/api.md#patch-namespacesnamespaceidagentsagentidsandboxpolicyfacetediting).
+The maintainer then uses **Manage rules** to save or apply additions. OCC
+validates each rule against `sandboxNetworkPolicyCeiling` when it accepts the
+change and again before live application. Changes to the ceiling require
+access to the Installation startup configuration.
 See [policy authority and admission](../../../../docs/reference/sandbox-policies.md#authority-and-admission).
+
+If the console shows **Workspace files** alone, check Configuration and Agent
+revision access. The `agent:operate` permission allows workspace access. With
+[Gateway managed mode](../../../../docs/reference/agents/gateway-managed-mode.md)
+enabled, edit native Configuration in the OCC draft.
 
 ## Provision and retire named accounts
 
