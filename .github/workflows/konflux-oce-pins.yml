@@ -1,9 +1,11 @@
 name: Konflux OCE Pins
 
-# The Konflux OCE images port deploy/runtime/Dockerfile and the root Dockerfile
-# to Hummingbird by hand. This check fails when an upstream sync changes either
-# recipe beyond its pins, or when the derived build-args drift from
-# deploy/runtime, so the port lands with the sync instead of breaking the build.
+# The Konflux OCE images assemble deploy/docker/Dockerfile.konflux.oce-* from
+# the upstream recipes with deploy/konflux/assemble.py. This check fails when
+# the committed Dockerfiles no longer match the recipes and the bases (an
+# upstream sync, a bases change or an uncarried digest bump), or when the
+# derived OpenClaw source pins drift from deploy/runtime/openclaw-source.json,
+# so the regenerated images land with the sync instead of breaking the build.
 
 on:
   pull_request:
@@ -45,14 +47,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The review baseline is read from history with git show.
-          fetch-depth: 0
           persist-credentials: false
       - name: Unit tests
-        run: python3 -m unittest -v deploy/konflux/test_oce_pins.py deploy/konflux/test_port_drafter.py
-      - name: Pins and recipe drift
+        run: python3 -m unittest -v deploy/konflux/test_oce_pins.py deploy/konflux/test_assemble.py
+      - name: Pins derived from the source manifest
         run: python3 deploy/konflux/oce_pins.py --check
-      - name: Mirror region
-        run: python3 deploy/konflux/port-drafter.py --check
+      - name: Assembly matches the committed Dockerfiles
+        run: python3 deploy/konflux/assemble.py --check
+      - name: Controller context patches apply
+        run: |
+          set -eu
+          patches=(deploy/konflux/patches/*.patch)
+          [ -e "${patches[0]}" ] || exit 0
+          # Apply against exactly the files the controller build's dependencies
+          # stage has at its patch step, in order: patches can build on each
+          # other, and the stage copies only these manifests, so a patch
+          # touching any other file must fail here, not in the image build.
+          files=(LICENSE package.json pnpm-lock.yaml pnpm-workspace.yaml \
+            apps/controller/package.json packages/audit/package.json \
+            packages/contracts/package.json packages/iam/package.json \
+            packages/occ/package.json packages/utils/package.json)
+          dir=$(mktemp -d)
+          for file in "${files[@]}"; do
+            mkdir -p "$dir/$(dirname "$file")"
+            cp "$file" "$dir/$file"
+          done
+          for patch in "${patches[@]}"; do
+            # git -C applies inside the copy; the patch path must be absolute,
+            # because -C resolves a relative path inside the copy.
+            git -C "$dir" apply "$PWD/$patch" || { echo "$patch no longer applies to the dependency-stage file set" >&2; exit 1; }
+          done
       - name: Shell scripts
         run: shellcheck -S warning -x deploy/konflux/*.sh deploy/konflux/*/*.sh

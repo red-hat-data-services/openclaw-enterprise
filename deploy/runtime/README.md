@@ -18,8 +18,7 @@ requires [separate Corepack and pnpm build secrets](../../docs/guides/deploy/pro
 Both Codex entrypoints use stock Codex `0.164.0`, unpatched;
 `stock-codex-0.164.0-dependency-pin.patch` holds the lockfile there and sets
 `CODEX_APP_SERVER_VERSION` back to it while OpenClaw bundles 0.175.0. Verify native startup and
-sandbox behavior with the image's seccomp rules. Codex, Diagnostics OpenTelemetry, and Slack
-come from the same source, whose
+sandbox behavior with the image's seccomp rules. Codex and Slack come from the same source, whose
 restricted workspace-node commands and persistent device identity support
 split storage. That contract requires a newer source than `2026.9.5`.
 
@@ -119,10 +118,9 @@ To use a base other than Debian, see
 [Build images on another base](../../docs/guides/deploy/image-bases.md).
 
 Building requires registry access. A disposable stage installs plugin build
-dependencies. The production stage selects required upstream plugins plus Codex,
-Diagnostics OpenTelemetry, and Slack, installs dependencies for the target
-architecture with lifecycle scripts enabled, and runs upstream postinstall,
-pruning, import-closure, and
+dependencies. The production stage selects required upstream plugins plus Codex
+and Slack, installs dependencies for the target architecture with lifecycle
+scripts enabled, and runs upstream postinstall, pruning, import-closure, and
 native filesystem-addon checks. Pruning removes tests, QA source, documentation
 media, and unreachable pnpm entries. It keeps help, skills, templates,
 importer-specific versions, and installed optional dependencies.
@@ -185,8 +183,7 @@ retain local file access.
 `/app/openclaw.mjs` and `/app/dist` link into `/app/node_modules/openclaw`.
 Keep `/app/dist` intact for package-root dependency resolution. Each Kubernetes
 runtime initializes its own copied `/app/skills` directory. Gateway and Harness
-do not share a runtime-assets volume. Codex, Diagnostics OpenTelemetry, and
-Slack load from `/app/dist/extensions/`
+do not share a runtime-assets volume. Codex and Slack load from `/app/dist/extensions/`
 in a fresh runtime home without startup downloads or installations. Keep Slack
 credentials in operator-owned runtime Secrets.
 
@@ -352,8 +349,7 @@ tmpfs-backed runtime directories. The private broker endpoint smoke requires the
 reviewed Codex 0.164.0 seccomp profile above so the nested bubblewrap sandbox can
 start without broadening to an unconfined Docker seccomp profile.
 Passing means an embedded OpenClaw gateway reaches `/readyz` from a fresh home,
-the bundled Codex and Slack plugins load, and Diagnostics OpenTelemetry is
-present with installed dependencies,
+the bundled Codex and Slack plugins load without missing package dependencies,
 the installed Codex plugin successfully initializes the image's real Codex
 app-server, and the Kubernetes dedicated-gateway startup path publishes the
 bundled skills directory into `/home/node/openclaw-runtime-assets`. These checks

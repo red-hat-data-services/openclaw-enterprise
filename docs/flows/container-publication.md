@@ -98,8 +98,7 @@ build caches independently of credential-service targets.
 
 The `openclaw-source` stage verifies and patches the archive. Then
 `scripts/build-runtime-assets.ts inputs` copies preparation manifests and lists
-required bundled plugins, Codex, Diagnostics OpenTelemetry, and Slack for the
-frozen production install.
+required bundled plugins, Codex, and Slack for the frozen production install.
 The standalone Codex command uses the plugin's installation. Build stages use full Bookworm; final images use separately
 pinned slim bases. The controller and runtime require stock Node 24.22.1+
 within the 24 series. The runtime uses the executable from each selected base

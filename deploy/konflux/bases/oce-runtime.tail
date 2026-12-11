@@ -1,0 +1,5 @@
+# Intentionally empty. The runtime's labels ride the konflux-labels recipe
+# patch at the end of the recipe's final stage instead of a stage on top of
+# it: a later stage makes the builder materialize the full image once more
+# before the final squash, and the build nodes sit at the edge of their
+# ephemeral disk. The controller keeps its tail; its build has room to spare.

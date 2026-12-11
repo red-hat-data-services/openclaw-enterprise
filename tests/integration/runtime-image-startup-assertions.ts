@@ -62,24 +62,3 @@ export function assertBundledPluginLoaded(pluginList: unknown, pluginId: "codex"
 export function assertBundledSlackPluginLoaded(pluginList: unknown): void {
   assertBundledPluginLoaded(pluginList, "slack");
 }
-
-// The plugin is bundled but inert until `diagnostics.otel.enabled` is set. This check
-// proves the image ships it with its dependencies; it does not prove the exporter works.
-export function assertBundledDiagnosticsOtelPresent(pluginList: unknown): void {
-  assert.ok(isRecord(pluginList) && Array.isArray(pluginList.plugins));
-  const plugins: unknown[] = pluginList.plugins;
-  const plugin = plugins.find((entry) => isRecord(entry) && entry.id === "diagnostics-otel");
-  assert.ok(
-    isRecord(plugin),
-    "diagnostics-otel plugin must be present in OpenClaw plugin discovery output",
-  );
-  assert.equal(plugin.origin, "bundled");
-  assert.ok(typeof plugin.source === "string");
-  assert.match(
-    plugin.source,
-    /\/app\/node_modules\/openclaw\/dist\/extensions\/diagnostics-otel\/index\.js$/,
-  );
-  if (isRecord(plugin.dependencyStatus)) {
-    assert.deepEqual(plugin.dependencyStatus.missing, []);
-  }
-}
