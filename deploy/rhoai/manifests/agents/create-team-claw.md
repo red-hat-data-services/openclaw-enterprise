@@ -66,9 +66,10 @@ Agent under their own account.
 ## Connect Team Claw to Slack
 
 Use a Dedicated Agent and [managed channel egress](../../README.md#other-profiles).
-Enable Socket Mode on your Slack app and install it in the workspace that owns
-the target channel. Add the app to that channel. Keep the app-level token and
-the bot token for that same app.
+Follow the [OpenClaw Socket Mode setup](https://docs.openclaw.ai/channels/slack/setup#socket-mode-default)
+for the Slack app's bot scopes and event subscriptions. Install the app in the
+workspace that owns the target channel and add it to that channel. Use the
+app-level token and the bot token for that same app.
 
 1. In OCC **Credentials**, create or reuse two ready
    [TokenService-managed static Credential Sources](../../../../docs/reference/credential-sources/managed-static.md#console)
