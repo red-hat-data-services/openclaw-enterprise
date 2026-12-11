@@ -462,14 +462,11 @@ for grant selection and verification.
   [openshell-mtls](manifests/openshift/openshell-mtls/README.md) to require
   client certificates, mount OCE's certificate, and keep the post-renderer on
   later gateway upgrades.
-- **Slack**: channel traffic leaves only through the managed Envoy egress
-  fleet; the retired chart-managed Slack proxy and its `runtime.channels`
-  proxy settings are gone. Install the Envoy Gateway controller before the OCC
-  chart, run `scripts/prepare-channel-egress` to write the `channelEgress`
-  Helm and Installation inputs, and install OCC with them. Configure the
-  Agent's `channels.slack` native settings with Secret-backed tokens as the
-  [channel egress guide](../../docs/guides/deploy/channel-egress.md) documents. After the control plane is ready,
-  grant the fleet's Envoy ServiceAccount the nonroot SCC:
+- **Slack** uses the managed Envoy egress fleet. Install the Envoy Gateway
+  controller before the OCC chart, run `scripts/prepare-channel-egress` to
+  write the `channelEgress` Helm and Installation inputs, and install OCC
+  with them. After the control plane is ready, grant the fleet's Envoy
+  ServiceAccount the nonroot SCC:
 
   ```bash
   CHANNEL_FLEET_DEPLOYMENT="$(oc -n envoy-gateway-system get deployments \
@@ -482,9 +479,9 @@ for grant selection and verification.
   ```
 
   The `eg-nonroot-v2` Role comes from the routing stage's
-  `envoy-controller-scc-rbac.yaml`. Channel-enabled Agents need the managed
-  workspace mode this profile installs; the retired operator workspace mode
-  failed channel egress preparation.
+  `envoy-controller-scc-rbac.yaml`. Use a Dedicated Agent in the managed
+  workspace mode. Follow [Connect Team Claw to Slack](manifests/agents/create-team-claw.md#connect-team-claw-to-slack)
+  to bind TokenService-managed Credential Sources and select a channel.
 
 - **Widgets**: `scripts/prepare-widget-preview` prepares the preview inputs;
   apply `manifests/widgets/` for the public Route and its certificate. The Route
