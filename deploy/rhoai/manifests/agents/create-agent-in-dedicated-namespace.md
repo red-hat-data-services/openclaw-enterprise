@@ -60,5 +60,8 @@ Installation administrator to [share the Agent with you](../../../../docs/guides
   editing** in **Policy denials**. Then use **Manage rules** to review,
   validate, and save rules under your own account. Apply them to the running
   version when OCC offers that action, or deploy a new version to apply saved
-  rules. Each rule must fit the Installation's `sandboxNetworkPolicyCeiling`.
-  See [Review policy denials and change network access](../../../../docs/guides/topics/agent-sandbox-policy.md#network-denials).
+  rules. The Owner Role includes the policy grants. The administrator enables
+  editing once for each Agent. Each rule must fit the Installation's
+  `sandboxNetworkPolicyCeiling`.
+  See [Agent maintainer grants](user-onboarding.md#give-a-maintainer-control-of-one-agent)
+  for the Administrator and Owner Role permissions.
