@@ -15,7 +15,6 @@ import { verifyRuntimeGatewayProbeCleanup } from "./runtime-image-gateway-probe-
 import { verifyBundledCodexStartup } from "./runtime-image-bundled-codex-case.ts";
 import { verifyDedicatedGatewayAssets } from "./runtime-image-dedicated-assets-case.ts";
 import {
-  assertBundledDiagnosticsOtelPresent,
   assertBundledSlackPluginLoaded,
   assertGatewayModelLog,
   assertGatewayReadyLog,
@@ -57,7 +56,6 @@ async function verifyGatewaySmoke(t: TestContext, collectPlugins: boolean) {
   assertGatewayModelLog(entries, "openai/" + runtimeImageModel);
   if (collectPlugins) {
     assertBundledSlackPluginLoaded(pluginList);
-    assertBundledDiagnosticsOtelPresent(pluginList);
   }
   assertNoPackagingFailure(logs);
 }

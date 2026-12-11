@@ -2,7 +2,7 @@
 
 The controller PipelineRuns request RPM, generic and pnpm inputs from Hermeto.
 The first two provide signed Hummingbird RPMs and the SHA-512-pinned pnpm
-tarball. The pnpm input supplies the lockfile package inventory for the SBOM.
+tarball plus the pinned corepack tarball. The pnpm input supplies the lockfile package inventory for the SBOM.
 The controller pipeline then extends that artifact with a native pnpm store
 and the receipt from pnpm's seven-day minimum-release-age verification. The
 connected pnpm step uses the original lockfile in an empty project with

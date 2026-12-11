@@ -15,4 +15,4 @@ installWeakDeps: false
 context:
   containerfile:
     file: ../../docker/Dockerfile.konflux.oce-controller
-    stageName: builder
+    stageName: hummingbird-build-base

@@ -5,26 +5,43 @@
 # branches, open pull requests and dispatch workflows.
 #
 # Every sync moves OCE_UPSTREAM_COMMIT, so the pull request changes both
-# build-args files and its merge starts both Konflux on-push builds. When
-# oce_pins.py --check still fails afterwards, an upstream recipe change needs a
-# manual port, and the pull request stays a draft with the check output.
+# build-args files and its merge starts both Konflux on-push builds. The
+# Dockerfiles regenerate from the recipes with deploy/konflux/assemble.py; when
+# that fails (an upstream recipe change near a patch context), the pull request
+# stays a draft with the output.
 set -euo pipefail
 
 branch=konflux/oce-pins-refresh
 confs=(deploy/konflux/oce-runtime/build-args.conf deploy/konflux/oce-controller/build-args.conf)
+dockerfiles=(deploy/docker/Dockerfile.konflux.oce-runtime deploy/docker/Dockerfile.konflux.oce-controller)
 workflow=.github/workflows/konflux-oce-pins-refresh.yml
 
 main=$(git rev-parse HEAD)
-upstream=$(git log --first-parent --merges -1 --format=%P \
+# The newest "Merge remote-tracking branch 'upstream/main'" reachable from HEAD,
+# not only on the first-parent line: a sync can also land through a
+# sync/upstream-* pull request, whose merge carries the upstream merge inside
+# its branch. Its second parent is the synced upstream commit in both cases.
+upstream=$(git log --merges -1 --format=%P \
     --grep="^Merge remote-tracking branch 'upstream/main'" HEAD | cut -d' ' -f2)
 if ! [[ $upstream =~ ^[0-9a-f]{40}$ ]]; then
-    echo "ERROR: no upstream sync merge on the first-parent history of ${main}" >&2
+    echo "ERROR: no upstream sync merge reachable from ${main}" >&2
     exit 1
 fi
+# A feature branch can merge a stale upstream copy later than a newer direct
+# sync landed on main, so the newest reachable merge does not always carry the
+# newest upstream commit. Never move the record backward: keep the recorded
+# commit unless the newly found one already contains it.
+recorded=$(sed -n 's/^OCE_UPSTREAM_COMMIT=//p' "${confs[0]}")
+if [[ -n $recorded ]] && git merge-base --is-ancestor "$upstream" "$recorded" && [[ $upstream != "$recorded" ]]; then
+    echo "WARNING: the newest sync merge carries upstream ${upstream:0:9}, which is older than the recorded ${recorded:0:9}; keeping the record" >&2
+    upstream=$recorded
+fi
 
-# A recipe the pins extractor can no longer read fails the refresh before it
+# A manifest the pins writer can no longer read fails the refresh before it
 # writes anything. Carry on so --check reports the error in a draft pull request.
+pins_ok=true
 if ! python3 deploy/konflux/oce_pins.py; then
+    pins_ok=false
     echo "WARNING: the pins refresh failed; the draft pull request carries the --check output" >&2
 fi
 for conf in "${confs[@]}"; do
@@ -35,24 +52,21 @@ for conf in "${confs[@]}"; do
     sed -i "s/^OCE_UPSTREAM_COMMIT=.*/OCE_UPSTREAM_COMMIT=${upstream}/" "$conf"
 done
 
-# Most upstream recipe churn lands in the runtime port's mirror region, which
-# port-drafter.py regenerates between its markers. Let it draft the port before
-# falling back to a manual one: on success the pull request is ready for review,
-# on refusal it stays a draft with the --check output. The drafter reports a
-# comments-only rewrite separately, because oce_pins.py --ported refuses a port
-# whose fingerprint did not change.
-if draft=$(python3 deploy/konflux/port-drafter.py); then
-    printf '%s\n' "$draft"
-    if [[ $draft == *"updated the mirror region (updated)"* ]]; then
-        python3 deploy/konflux/oce_pins.py --ported runtime
-    fi
-else
-    echo "WARNING: the port drafter refused; the runtime port needs a manual port" >&2
+# Regenerate the Dockerfiles from the recipes and deploy/konflux/bases/. A patch
+# that no longer applies fails here; images that assembled before the failure
+# keep their rewrite, and the pull request stays a draft with the output while
+# the recipe patch gets refreshed in a separate pull request
+# (deploy/konflux/recipe-patches/README.md).
+assemble_ok=true
+assemble_report=$(python3 deploy/konflux/assemble.py 2>&1) || assemble_ok=false
+printf '%s\n' "$assemble_report"
+if ! $assemble_ok; then
+    echo "WARNING: the image assembly failed; the draft pull request carries the assemble output" >&2
 fi
 
 existing=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
 
-if git diff --quiet; then
+if git diff --quiet && $assemble_ok && $pins_ok; then
     echo "main ${main} already has the pins for upstream ${upstream}"
     if [[ -n $existing ]]; then
         gh pr close "$existing" --delete-branch --comment "main ${main} already has the pins for upstream ${upstream}."
@@ -61,28 +75,41 @@ if git diff --quiet; then
 fi
 
 check_ok=true
-report=$(python3 deploy/konflux/oce_pins.py --check 2>&1) || check_ok=false
-# Drop the download progress lines from the report.
-report=$(grep -v '^  fetching ' <<< "$report" || true)
-printf '%s\n' "$report"
+pins_report=$(python3 deploy/konflux/oce_pins.py --check 2>&1) || check_ok=false
+printf '%s\n' "$pins_report"
+$assemble_ok || check_ok=false
+report=$pins_report
+if ! $assemble_ok; then
+    report=$(printf '%s\n%s\n' "$assemble_report" "$pins_report")
+fi
 
 title="CARRY: RHAI-57800: Refresh the OCE Konflux pins for upstream ${upstream:0:9}"
 # Pass the bot identity to this commit only, so a local run leaves the clone's
 # configuration alone.
 bot=(-c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com')
 git checkout -q -B "$branch"
-git "${bot[@]}" commit -q -s -m "$title" -m "Generated by ${workflow} on main ${main:0:9}." \
-    -- "${confs[@]}" deploy/docker/Dockerfile.konflux.oce-runtime
-git push -q --force origin "$branch"
+# A failed assembly with nothing to regenerate still opens the draft pull
+# request carrying the output, so the failure is visible instead of a green job.
+empty=()
+if git diff --quiet; then
+    empty=(--allow-empty)
+fi
+git "${bot[@]}" commit -q -s "${empty[@]}" -m "$title" -m "Generated by ${workflow} on main ${main:0:9}." \
+    -- "${confs[@]}" "${dockerfiles[@]}"
+# The bot branch is replaced wholesale; the lease catches anything pushed to it
+# since this run fetched. An empty expected SHA requires the ref not to exist.
+remote_head=$(git rev-parse --verify --quiet "origin/${branch}" || true)
+lease="refs/heads/${branch}:${remote_head}"
+git push -q --force-with-lease="$lease" origin "$branch"
 
 body=$(mktemp)
 {
     echo "Refreshes the derived OCE Konflux pins on main ${main} and records upstream ${upstream}, so merging this rebuilds both OCE images."
     echo
     if $check_ok; then
-        echo '`deploy/konflux/oce_pins.py --check` passes on this branch.'
+        echo '`deploy/konflux/oce_pins.py --check` and `deploy/konflux/assemble.py --check` pass on this branch.'
     else
-        echo '`deploy/konflux/oce_pins.py --check` still fails, so an upstream recipe change needs a manual port. Port it in a separate pull request, reading the whole diff below before running `--ported`. This pull request closes itself once main has the pins.'
+        echo '`deploy/konflux/oce_pins.py --check` or `deploy/konflux/assemble.py --check` still fails, so the recipe moved beyond what the pins and recipe patches carry. A patch that no longer applies is refreshed in a separate pull request (deploy/konflux/recipe-patches/README.md); anything else is in the output below. This pull request closes itself once main has the pins.'
         echo
         echo '```'
         # Stay well under the 65536 character limit for pull request bodies.

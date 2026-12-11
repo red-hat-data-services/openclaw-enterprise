@@ -24,7 +24,7 @@ not provide traces.
 | Application metrics | Private OCC Prometheus endpoints enabled by default in Helm; see [production scraping](observability/metrics.md) and the [development dashboard](../testing/local.md#metrics-and-observability-tests). |
 | Distributed traces  | No application tracing pipeline is installed.                                                                                                                                                          |
 
-The runtime image bundles diagnostics-otel, which is inactive unless configured.
+The Konflux runtime image bundles diagnostics-otel, which is inactive unless configured.
 
 The default Helm installation needs no telemetry backend: operational logs go to
 container output at `info`, and private metrics listeners run with no scraper
