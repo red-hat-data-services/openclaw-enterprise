@@ -1,0 +1,18 @@
+contentOrigin:
+  repos:
+    - repoid: public-hummingbird-$basearch-rpms
+      baseurl: https://packages.redhat.com/api/pulp-content/public-hummingbird/$basearch/
+    - repoid: public-hummingbird-source-rpms
+      baseurl: https://packages.redhat.com/api/pulp-content/public-hummingbird/source/
+packages:
+  - git-core
+  - tar
+  - gzip
+arches:
+  - x86_64
+  - aarch64
+installWeakDeps: false
+context:
+  containerfile:
+    file: ../../docker/Dockerfile.konflux.oce-controller
+    stageName: builder

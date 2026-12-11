@@ -9,6 +9,9 @@ not carry these files, so upstream syncs never conflict with them.
 | oce-runtime    | `deploy/docker/Dockerfile.konflux.oce-runtime`    | `deploy/runtime/Dockerfile` |
 | oce-controller | `deploy/docker/Dockerfile.konflux.oce-controller` | `Dockerfile` (runtime)      |
 
+For the controller dependency inventory and local network-isolated install check,
+see [Controller production dependency inputs](oce-controller/OFFLINE.md).
+
 Both images build from this repository as their context. They moved here from
 the [agentic base images](https://gitlab.com/redhat/rhel-ai/core/base-images/agentic)
 repository (RHAI-16354), which built them from a pinned commit of this fork.
@@ -54,7 +57,7 @@ kept here by hand.
 ## Build locally
 
 ```sh
-deploy/konflux/build-local.sh oce-controller   # about a minute
+deploy/konflux/build-local.sh oce-controller
 deploy/konflux/build-local.sh oce-runtime      # about 45 minutes
 ```
 
@@ -152,7 +155,6 @@ a maintainer to close and reopen it.
 
 ## Status
 
-The builds are not hermetic yet (`hermetic: "false"`): they download pnpm, the
-OpenClaw source, tini, gh, matrix-sdk-crypto and the dependency trees during
-the build. Hermetic builds need RPM lockfiles, a Hermeto generic lockfile for
-the tarballs, and prefetchable OCE and OpenClaw dependency closures.
+The controller pipeline prefetches its RPMs, pnpm tool, dependency store and
+policy cache before the network-isolated build. The runtime still downloads
+its tools, source and dependencies during the build.

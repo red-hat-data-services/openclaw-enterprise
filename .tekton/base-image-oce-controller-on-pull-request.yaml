@@ -63,7 +63,9 @@ spec:
   - name: additional-build-secret
     value: "global-pull-secret"
   - name: hermetic
-    value: "false"
+    value: "true"
+  - name: prefetch-input
+    value: '[{"type":"rpm","path":"deploy/konflux/oce-controller"},{"type":"generic","path":"deploy/konflux/oce-controller"},{"type":"pnpm","path":"."}]'
   pipelineRef:
     params:
     - name: url
@@ -71,7 +73,7 @@ spec:
     - name: revision
       value: main
     - name: pathInRepo
-      value: pipelines/full-container.yaml
+      value: pipelines/full-container-oce-controller.yaml
     resolver: git
   taskRunSpecs:
   - pipelineTaskName: build-container

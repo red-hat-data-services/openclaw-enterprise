@@ -17,10 +17,21 @@ esac
 
 commit=$(git rev-parse HEAD)
 image="localhost/${component}:${commit:0:7}"
-podman build \
-    --file "deploy/docker/Dockerfile.konflux.${component}" \
-    --build-arg-file "deploy/konflux/${component}/build-args.conf" \
-    --build-arg "OCE_COMMIT=${commit}" \
-    --tag "$image" \
-    .
+build_options=(
+    --file "deploy/docker/Dockerfile.konflux.${component}"
+    --build-arg-file "deploy/konflux/${component}/build-args.conf"
+    --build-arg "OCE_COMMIT=${commit}"
+    --tag "$image"
+)
+if [[ "$component" == oce-controller ]]; then
+    if [[ -n "${CONTROLLER_PREFETCH_DIR:-}" ]]; then
+        prefetch=$(cd "$CONTROLLER_PREFETCH_DIR" && pwd)
+    else
+        prefetch=$(mktemp -d)
+        trap 'rm -rf "$prefetch"' EXIT
+        deploy/konflux/oce-controller/prefetch-local.sh "$prefetch"
+    fi
+    build_options+=(--network=none --volume "$prefetch:/prefetch/output:ro,Z")
+fi
+podman build "${build_options[@]}" .
 TEST_IMAGE="$image" OCE_COMMIT="$commit" bash "deploy/konflux/${component}/smoke-test.sh"
