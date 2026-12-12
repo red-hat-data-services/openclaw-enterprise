@@ -3,19 +3,27 @@
 FROM ${HI_BUILDER} AS hummingbird-build-base
 USER 0
 ENV COREPACK_HOME=/opt/corepack
+# Keep the verified CLI ahead of the pnpm shim that corepack also installs.
+ENV PATH=/opt/oce-pnpm/bin:${PATH}
 ARG COREPACK_VERSION=0.37.0
 ARG COREPACK_SHA256=6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60
-RUN dnf install -y --setopt=install_weak_deps=False --setopt=tsflags=nodocs git-core tar gzip \
+RUN arch="$(rpm --eval '%{_arch}')" && \
+    dnf install -y --disablerepo='*' --setopt=localpkg_gpgcheck=1 --setopt=install_weak_deps=False --setopt=tsflags=nodocs \
+      /prefetch/output/deps/rpm/"$arch"/public-hummingbird-"$arch"-rpms/*.rpm \
     && dnf clean all
-# Pin corepack itself: npm install -g corepack tracks the moving latest tag, so
-# two builds of one commit could run different code. The packageManager hashes
-# verify pnpm, not corepack.
+# Keep corepack available to build targets and install the pinned pnpm CLI offline.
+ARG PNPM_OCE_VERSION
+ARG PNPM_OCE_SHA512
 RUN /bin/bash -euo pipefail <<'EOF'
-curl -fsSL --retry 6 --retry-all-errors "https://registry.npmjs.org/corepack/-/corepack-${COREPACK_VERSION}.tgz" -o /tmp/corepack.tgz
-echo "${COREPACK_SHA256}  /tmp/corepack.tgz" | sha256sum --check --strict
-npm install -g /tmp/corepack.tgz
-rm /tmp/corepack.tgz
+tools=/prefetch/output/deps/generic
+corepack_tar="$tools/corepack-${COREPACK_VERSION}.tgz"
+pnpm_tar="$tools/pnpm-${PNPM_OCE_VERSION}.tgz"
+echo "${COREPACK_SHA256}  $corepack_tar" | sha256sum --check --strict
+echo "${PNPM_OCE_SHA512}  $pnpm_tar" | sha512sum --check --strict
+npm install -g --offline --ignore-scripts --no-audit --no-fund "$corepack_tar"
+npm install -g --prefix /opt/oce-pnpm --offline --ignore-scripts --no-audit --no-fund "$pnpm_tar"
 corepack --version | grep -qx "${COREPACK_VERSION}"
+pnpm --version | grep -qx "${PNPM_OCE_VERSION}"
 EOF
 # The builder image ships no node user; recipe targets that build on the base
 # and switch to it (the controller development target) need it to exist.

@@ -1,8 +1,6 @@
-diff --git a/Dockerfile b/Dockerfile
-index abe8548..29347ec 100644
 --- a/Dockerfile
 +++ b/Dockerfile
-@@ -21,6 +21,15 @@ COPY packages/contracts/package.json packages/contracts/package.json
+@@ -21,6 +21,15 @@
  COPY packages/iam/package.json packages/iam/package.json
  COPY packages/occ/package.json packages/occ/package.json
  COPY packages/utils/package.json packages/utils/package.json
@@ -15,6 +13,6 @@ index abe8548..29347ec 100644
 +      [ -f "$patch" ] || continue; \
 +      git apply --verbose "$patch" || { echo "$patch no longer applies. Drop it if upstream main ships the fix; otherwise regenerate it (deploy/konflux/patches/README.md)." >&2; exit 1; }; \
 +    done
- RUN --mount=type=secret,id=corepack-env,required=false \
-     --mount=type=secret,id=build-ca,required=false \
-     set -eu; \
+ # Keep drizzle-kit's optional esbuild binaries out of the controller image.
+ RUN /bin/bash -euo pipefail <<'EOF'
+ test "$(node -p 'require("./package.json").packageManager')" = "pnpm@${PNPM_OCE_VERSION}+sha512.${PNPM_OCE_SHA512}"

@@ -1,0 +1,28 @@
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -21,17 +21,14 @@
+ COPY packages/iam/package.json packages/iam/package.json
+ COPY packages/occ/package.json packages/occ/package.json
+ COPY packages/utils/package.json packages/utils/package.json
+-RUN --mount=type=secret,id=corepack-env,required=false \
+-    --mount=type=secret,id=build-ca,required=false \
+-    set -eu; \
+-    if [ -f /run/secrets/build-ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build-ca; fi; \
+-    COREPACK_ENV_FILE=/run/secrets/corepack-env corepack pnpm --version
+-RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=false \
+-    --mount=type=secret,id=build-ca,required=false \
+-    set -eu; \
+-    if [ -f /run/secrets/build-ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build-ca; fi; \
+-    COREPACK_ENABLE_NETWORK=0 \
+-    corepack pnpm install --frozen-lockfile --prod --ignore-scripts
++# Keep drizzle-kit's optional esbuild binaries out of the controller image.
++RUN /bin/bash -euo pipefail <<'EOF'
++test "$(node -p 'require("./package.json").packageManager')" = "pnpm@${PNPM_OCE_VERSION}+sha512.${PNPM_OCE_SHA512}"
++cp -a /prefetch/output/deps/controller/store /tmp/pnpm-store
++cp -a /prefetch/output/deps/controller/cache /tmp/controller-cache
++PNPM_CONFIG_TRUST_LOCKFILE=false XDG_CACHE_HOME=/tmp/controller-cache pnpm install --offline --frozen-lockfile --prod --no-optional --ignore-scripts --store-dir=/tmp/pnpm-store
++rm -rf /tmp/pnpm-store /tmp/controller-cache
++EOF
+
+ # The stamp needs only Node, so it starts from the runtime base image the runtime stage already
+ # uses. On the dependencies stage, every build that changed runtime source had to unpack the

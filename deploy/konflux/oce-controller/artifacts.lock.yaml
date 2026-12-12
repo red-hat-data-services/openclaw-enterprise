@@ -1,0 +1,9 @@
+metadata:
+  version: "1.0"
+artifacts:
+  - download_url: https://registry.npmjs.org/pnpm/-/pnpm-11.15.1.tgz
+    checksum: sha512:81350b07e53c9538a02f1f2303b4290fa2d7be04e56e2a970c4cc4b417dc761de196edabd49d55c7dc9580db81007c44143e4e3d7e462b3000d23c255122d065
+    filename: pnpm-11.15.1.tgz
+  - download_url: https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz
+    checksum: sha256:6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60
+    filename: corepack-0.37.0.tgz

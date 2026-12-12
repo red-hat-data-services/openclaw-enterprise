@@ -78,7 +78,7 @@ patch that no longer applies is refreshed against the current recipe
 | `runtime/occ-build-revision.patch` | Drops the empty default on `ARG OCC_BUILD_REVISION` in the runtime stage | A global revision `ARG` in the recipe |
 | `controller/context-patches.patch` | Applies `deploy/konflux/patches/*.patch` before any stage reads the manifests (dormant; the directory holds none today) | An optional extra-patches hook in the recipe |
 | `runtime/konflux-labels.patch` | Red Hat labels at the end of the recipe's final stage (avoids one extra full-image materialization before the squash) | Stays downstream |
-| `controller/no-optional-deps.patch` | Adds `--no-optional` to the production install (keeps esbuild Go CVEs out of the image) | Upstream adding `--no-optional` or resolving the optional peer |
+| `controller/bootstrap-offline.patch` | Installs from the prefetched pnpm store with the original lockfile and release-age policy, excluding optional dependencies | Upstream supporting an offline store and policy cache |
 | `controller/console-theme.patch` | Installs the fork's default console theme in both final stages | An optional theme hook in the recipe |
 | `controller/occ-build-revision.patch` | Drops the empty default on `ARG OCC_BUILD_REVISION` in the `console-build` stage | A global revision `ARG` in the recipe |
 
@@ -104,6 +104,8 @@ bump; if one ever landed anyway, `assemble.py --check` rejects it, because
 the recipe must regenerate byte for byte.
 
 ## Build locally
+
+The controller uses [prefetched dependencies](oce-controller/OFFLINE.md) for its network-disabled build.
 
 ```sh
 deploy/konflux/build-local.sh oce-controller   # about a minute
