@@ -225,3 +225,87 @@ metadata:
 spec:
   policyName: oce-agent-reconciler-cleanup
   validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-worker-preview
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [gateway.networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [httproutes]
+  matchConditions:
+    - name: preview-in-canonical-namespace
+      expression: >-
+        request.namespace.matches('^oce-[0-9a-f]{15}$') &&
+        object.metadata.name.matches('^gateway-[0-9a-f]{12}-sandbox$')
+  validations:
+    - expression: >-
+        request.userInfo.username == 'system:serviceaccount:openclaw-system:openclaw-enterprise-worker'
+      message: OCC's worker owns the sandbox preview HTTPRoute.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-worker-preview
+spec:
+  policyName: oce-agent-reconciler-worker-preview
+  validationActions: [Deny]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: oce-agent-reconciler-preview-route
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: v1
+    kind: ConfigMap
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [route.openshift.io]
+        apiVersions: [v1]
+        operations: [CREATE, DELETE]
+        resources: [routes]
+  matchConditions:
+    - name: reconciler
+      expression: request.userInfo.username == 'system:serviceaccount:openclaw-system:oce-agent-reconciler'
+  variables:
+    - name: route
+      expression: >-
+        request.operation == 'DELETE' ? oldObject : object
+  validations:
+    - expression: >-
+        request.namespace == params.data['OCC_PREVIEW_ENVOY_NAMESPACE'] &&
+        variables.route.metadata.name.matches('^occ-agent-preview-[0-9a-f]{32}$') &&
+        variables.route.metadata.labels['app.kubernetes.io/managed-by'] == 'oce-agent-reconciler'
+      message: Manage only the add-on's preview Routes in the configured Envoy namespace.
+    - expression: >-
+        request.operation == 'DELETE' ||
+        (params.data['OCC_PREVIEW_DOMAIN'] != '' &&
+         object.spec.host == 'agent-' + object.metadata.name.substring(18) + '.' + params.data['OCC_PREVIEW_DOMAIN'] &&
+         object.spec.wildcardPolicy == 'None' &&
+         (!has(object.spec.path) || object.spec.path == '') &&
+         (!has(object.spec.alternateBackends) || size(object.spec.alternateBackends) == 0) &&
+         object.spec.to.kind == 'Service' &&
+         object.spec.to.name == params.data['OCC_PREVIEW_ENVOY_SERVICE'] &&
+         object.spec.port.targetPort == int(params.data['OCC_PREVIEW_ENVOY_PORT']) &&
+         object.spec.tls.termination == 'passthrough' &&
+         (!has(object.metadata.annotations) || size(object.metadata.annotations) == 0))
+      message: Publish only an exact preview hostname to the configured public Envoy listener using TLS passthrough.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: oce-agent-reconciler-preview-route
+spec:
+  policyName: oce-agent-reconciler-preview-route
+  paramRef:
+    name: oce-agent-reconciler
+    namespace: openclaw-system
+    parameterNotFoundAction: Deny
+  validationActions: [Deny]

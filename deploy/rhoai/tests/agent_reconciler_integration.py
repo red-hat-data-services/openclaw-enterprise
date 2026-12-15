@@ -17,6 +17,15 @@ AGENT = "agt_30000000-0000-4000-8000-000000000001"
 HOST_KEY = "57e69547c6a9f1c10c7d9e20f2e3c55f"
 MANUAL_AGENT = "agt_30000000-0000-4000-8000-000000000002"
 MANUAL_HOST_KEY = "d537e809c51b2276ce8a6c8ff549ec72"
+ENVOY = "fixture-envoy"
+PUBLIC_SERVICE = "occ-gateway-20ec97c41b82"
+FIXTURE_PARENT = {
+    "group": "gateway.networking.k8s.io",
+    "kind": "Gateway",
+    "namespace": SYSTEM,
+    "name": "oce-agent-gateways",
+    "sectionName": "public",
+}
 
 
 def identifier_hash(value, length):
@@ -131,6 +140,143 @@ def deploy_gateway(agent, gateway):
         },
         worker=True,
     )
+
+
+def create_preview(agent, gateway):
+    name = f"{gateway}-sandbox"
+    # This hostname follows the Compute contract, independent of the browser hostname.
+    key = identifier_hash(f"{TENANT}/{agent}", 32)
+    host = f"agent-{key}.preview.example.test"
+    route = {
+        "apiVersion": "gateway.networking.k8s.io/v1",
+        "kind": "HTTPRoute",
+        "metadata": metadata(name, agent=agent),
+        "spec": {"hostnames": [host], "parentRefs": [FIXTURE_PARENT]},
+    }
+    kubectl(
+        "create",
+        "--dry-run=server",
+        "-f",
+        "-",
+        data=route,
+        expect="OCC's worker owns the sandbox preview HTTPRoute",
+    )
+    apply(route, worker=True)
+    return name, f"occ-agent-preview-{key}", host
+
+
+def preview_status(name, accepted, *, stale=False):
+    route = object_in_cluster("httproute", NAMESPACE, name)
+    generation = route["metadata"]["generation"] - int(stale)
+    parent = {
+        "parentRef": FIXTURE_PARENT,
+        "controllerName": "example.test/envoy",
+        "conditions": [
+            {"type": "Accepted", "status": accepted, "observedGeneration": generation},
+            {
+                "type": "ResolvedRefs",
+                "status": "True",
+                "observedGeneration": generation,
+            },
+        ],
+    }
+    kubectl(
+        "-n",
+        NAMESPACE,
+        "patch",
+        "httproute",
+        name,
+        "--subresource=status",
+        "--type=merge",
+        "-p",
+        json.dumps({"status": {"parents": [parent]}}),
+    )
+
+
+def test_previews(gateway, manual_gateway):
+    route, name, host = create_preview(AGENT, gateway)
+    manual_route, managed_manual_name, manual_host = create_preview(
+        MANUAL_AGENT, manual_gateway
+    )
+    manual = {
+        "apiVersion": "route.openshift.io/v1",
+        "kind": "Route",
+        "metadata": {"namespace": ENVOY, "name": "fixture-manual-preview"},
+        "spec": {
+            "host": manual_host,
+            "to": {"kind": "Service", "name": PUBLIC_SERVICE},
+            "port": {"targetPort": 8444},
+            "tls": {"termination": "passthrough"},
+            "wildcardPolicy": "None",
+        },
+    }
+    apply(manual)
+    preview_status(manual_route, "True")
+    preview_status(route, "True", stale=True)
+    assert not object_in_cluster("route", ENVOY, name)
+    preview_status(route, "True")
+    created = eventually(
+        "Accepted preview published as one exact TLS-passthrough Route",
+        lambda: object_in_cluster("route", ENVOY, name),
+    )
+    assert created["spec"] == {**manual["spec"], "host": host}
+    assert object_in_cluster("route", ENVOY, "fixture-manual-preview")
+    assert not object_in_cluster("route", ENVOY, managed_manual_name)
+
+    # Route writes remain constrained even when the caller is the reconciler.
+    for changes in (
+        {"wildcardPolicy": "Subdomain"},
+        {"port": {"targetPort": 443}},
+        {"to": {"kind": "Service", "name": "unrelated-service"}},
+    ):
+        wrong_key = "9" * 32
+        wrong = {
+            "apiVersion": created["apiVersion"],
+            "kind": created["kind"],
+            "metadata": {
+                "namespace": ENVOY,
+                "name": f"occ-agent-preview-{wrong_key}",
+                "labels": created["metadata"]["labels"],
+            },
+            "spec": {
+                **created["spec"],
+                "host": f"agent-{wrong_key}.preview.example.test",
+                **changes,
+            },
+        }
+        kubectl(
+            "--as",
+            ADDON,
+            "create",
+            "--dry-run=server",
+            "-f",
+            "-",
+            data=wrong,
+            expect="Publish only an exact preview hostname",
+        )
+    kubectl(
+        "--as",
+        ADDON,
+        "-n",
+        ENVOY,
+        "delete",
+        "route",
+        "fixture-manual-preview",
+        "--dry-run=server",
+        expect="Manage only the add-on's preview Routes",
+    )
+
+    preview_status(route, "True", stale=True)
+    eventually(
+        "Preview Route removed when HTTPRoute acceptance no longer matches its generation",
+        lambda: not object_in_cluster("route", ENVOY, name),
+    )
+    preview_status(route, "True")
+    eventually(
+        "Preview Route restored when Envoy accepts the preview again",
+        lambda: object_in_cluster("route", ENVOY, name),
+    )
+    return name
 
 
 def main():
@@ -255,6 +401,7 @@ def main():
         f"--rule={manual_host}/*=openclaw-enterprise-api:8080",
     )
     deploy_gateway(MANUAL_AGENT, manual_gateway)
+    preview = test_previews(gateway, manual_gateway)
     kubectl("--as", WORKER, "-n", NAMESPACE, "delete", "deployment", gateway)
     kubectl(
         "--as", WORKER, "-n", NAMESPACE, "delete", "serviceaccounts", gateway, harness
@@ -271,6 +418,10 @@ def main():
             not object_in_cluster(kind, SYSTEM, endpoint)
             for kind in ("ingress", "certificate", "secret")
         ),
+    )
+    eventually(
+        "Deleted Gateway's managed preview Route removed",
+        lambda: not object_in_cluster("route", ENVOY, preview),
     )
     assert object_in_cluster("ingress", SYSTEM, "fixture-manual")
     assert not object_in_cluster(

@@ -5,7 +5,8 @@ deploy Agents in OCC-managed Namespaces without a per-Agent OpenShift step.
 The add-on grants the Agent Gateway access to the existing
 `oce-fixed-uid-1000` Security Context Constraint (SCC). For installations that
 use per-Agent browser endpoints, it can also publish HTTPS for Agents that
-enable browser access.
+enable browser access. It can also publish preview Routes after Envoy accepts
+the Agent's sandbox HTTPRoute.
 
 ## Prepare the installation
 
@@ -16,6 +17,12 @@ enable browser access.
   and verify that `issuer/occ-public-http01` in `openclaw-system` is **Ready**.
   The router must serve the configured `agentNativeAdmin.domain`. An
   installation with wildcard ingress can leave per-Agent HTTPS disabled.
+- For HTML previews, first configure the
+  [public Envoy listener](../../../../../docs/guides/deploy/native-admin.md#enable-html-previews),
+  DNS, and a TLS Secret that user browsers trust. Keep the preview domain
+  outside the OCC session cookie domain. OpenShift forwards TLS for each exact Agent hostname to the
+  public listener. The listener serves preview assets under Compute's
+  method and header filters.
 - Use the OpenShift cluster administrator context, `jq`, Python 3, and the
   [OCC CLI](../../../README.md#6-build-the-cli-and-sign-in) with Installation
   administrator access.
@@ -37,12 +44,25 @@ scheme, wildcard, or port. Run from the repository root.
   cp "$addon"/*.yaml "$addon/reconcile.py" "$private_addon"
   oc apply -f "$addon/admission.yaml"
   deploy/rhoai/bin/occ installation deployment-inventory --output json > "$private_addon/inventory.json"
-  oc get namespaces,serviceaccounts,deployments -A -o json |
+  objects=namespaces,serviceaccounts,deployments
+  if [[ "${OCC_ENABLE_PREVIEW_ROUTES:-}" == 1 ]]; then
+    objects="$objects,httproutes"
+  fi
+  oc get "$objects" -A -o json |
     jq '{items: [.items[] | {kind, metadata, status: (.status | {phase})}]}' > "$private_addon/workloads.json"
   installation=$(python3 "$addon/reconcile.py" --verify-existing \
     "$private_addon/workloads.json" "$private_addon/inventory.json")
-  printf 'OCC_INSTALLATION_ID=%s\nOCC_BROWSER_DOMAIN=%s\n' \
-    "$installation" "${OCC_BROWSER_DOMAIN:-}" > "$private_addon/settings.env"
+  sed -e "s/^OCC_INSTALLATION_ID=.*/OCC_INSTALLATION_ID=$installation/" \
+    -e "s/^OCC_BROWSER_DOMAIN=.*/OCC_BROWSER_DOMAIN=${OCC_BROWSER_DOMAIN:-}/" \
+    "$addon/settings.env" > "$private_addon/settings.env"
+  if [[ "${OCC_ENABLE_PREVIEW_ROUTES:-}" == 1 ]]; then
+    deploy/rhoai/scripts/prepare-widget-preview --reconciler-settings \
+      > "$private_addon/preview.env"
+    preview_namespace=$(sed -n 's/^OCC_PREVIEW_ENVOY_NAMESPACE=//p' "$private_addon/preview.env")
+    sed -i.bak '/^OCC_PREVIEW_/d' "$private_addon/settings.env"
+    cat "$private_addon/preview.env" >> "$private_addon/settings.env"
+    oc -n "$preview_namespace" apply -f "$addon/preview-rbac.yaml"
+  fi
 
   oc apply --dry-run=server -k "$private_addon"
   oc apply -k "$private_addon"
@@ -66,6 +86,13 @@ reserves the Gateway workload names for the OCC worker.
    and Route. Wait for the Certificate to be **Ready** and the Route to be
    **Admitted**. Select **Open Agent UI** or **Open chat** in OCC, according to
    the user's Agent grant.
+4. For preview access, use a Dedicated Agent and check that its
+   `gateway-*-sandbox` HTTPRoute is accepted on the public listener. Check
+   that the matching `occ-agent-preview-*` OpenShift Route in the Envoy
+   namespace is **Admitted**. Open an HTML preview from the Agent's chat and
+   verify its iframe uses the preview hostname. Open the file from chat before
+   probing the preview URL. The runtime can start the sandbox listener on
+   that first request.
 
 ```bash
 oc -n openclaw-system logs deployment/oce-agent-reconciler
@@ -93,6 +120,21 @@ Kubernetes removes the SCC RoleBinding when the Gateway ServiceAccount is
 deleted. The add-on removes its Ingress, Certificate, and TLS Secret after the
 Agent's accounts are gone or a new Gateway Deployment disables browser access.
 OpenShift removes the generated Route with its Ingress.
+
+For previews, the controller also watches HTTPRoutes. It checks the current
+generation's acceptance and resolved references on the configured public
+listener, then creates a passthrough Route to the approved Envoy Service.
+The optional Envoy namespace Role includes OpenShift’s `routes/custom-host`
+create permission for the exact hostname. Admission checks the hostname
+and target.
+It removes the Routes it owns when the preview HTTPRoute or Gateway goes away.
+An existing manual Route for the same hostname in the Envoy namespace takes
+precedence. See the [preview reconciliation flow](../../../../../docs/flows/openshift-agent-preview.md)
+for the ownership and cleanup checks.
+
+To turn off preview publication, clear `OCC_PREVIEW_DOMAIN` while keeping
+`OCC_PREVIEW_ENVOY_NAMESPACE` and the preview RBAC in place. Wait for the
+controller to remove its preview Routes before removing the RBAC.
 
 To pause reconciliation, scale the Deployment to zero replicas. The existing
 browser endpoints continue to use their Routes and cert-manager certificates.

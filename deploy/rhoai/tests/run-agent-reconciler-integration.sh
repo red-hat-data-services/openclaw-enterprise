@@ -40,14 +40,26 @@ curl --fail --silent --show-error --location --max-time 30 \
 kubectl apply -f "$workspace/cert-manager.yaml"
 kubectl -n cert-manager rollout status deploy/cert-manager-webhook --timeout=90s
 kubectl create namespace openclaw-system
+kubectl create namespace fixture-envoy
+kubectl apply -f deploy/rhoai/tests/agent-reconciler-preview-fixture.yaml
+kubectl wait --for=condition=Established --timeout=30s \
+  crd/httproutes.gateway.networking.k8s.io crd/routes.route.openshift.io
 kubectl apply -f deploy/rhoai/manifests/openshift/tenant-reconciler/admission.yaml
 
 addon=deploy/rhoai/manifests/openshift/agent-reconciler
 mkdir "$workspace/addon"
 cp "$addon"/*.yaml "$addon/reconcile.py" "$workspace/addon"
-printf 'OCC_INSTALLATION_ID=ins_10000000-0000-4000-8000-000000000001\nOCC_BROWSER_DOMAIN=agents.example.test\n' \
-  > "$workspace/addon/settings.env"
+cat > "$workspace/addon/settings.env" <<'ENV'
+OCC_INSTALLATION_ID=ins_10000000-0000-4000-8000-000000000001
+OCC_BROWSER_DOMAIN=agents.example.test
+OCC_PREVIEW_DOMAIN=preview.example.test
+OCC_PREVIEW_GATEWAY=oce-agent-gateways
+OCC_PREVIEW_ENVOY_NAMESPACE=fixture-envoy
+OCC_PREVIEW_ENVOY_SERVICE=occ-gateway-20ec97c41b82
+OCC_PREVIEW_ENVOY_PORT=8444
+ENV
 kubectl apply -k "$workspace/addon"
+kubectl -n fixture-envoy apply -f "$addon/preview-rbac.yaml"
 kubectl -n openclaw-system create serviceaccount openclaw-enterprise-worker
 # The fixture writes the same objects as a worker in this disposable cluster.
 kubectl create clusterrolebinding oce-agent-fixture-worker \

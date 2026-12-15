@@ -487,10 +487,11 @@ for grant selection and verification.
   workspace mode this profile installs; the retired operator workspace mode
   failed channel egress preparation.
 
-- **Widgets**: `scripts/prepare-widget-preview` prepares the preview inputs;
-  apply `manifests/widgets/` for the public Route and its certificate. The Route
-  reaches the Envoy sandbox listener, so Compute's method and header filters
-  apply.
+- **Widgets** use the [public Envoy listener](../../docs/guides/deploy/native-admin.md#enable-html-previews).
+  Where the OpenShift router needs one Route per preview hostname, enable
+  preview publication in the [Agent reconciler](manifests/openshift/agent-reconciler/README.md#install-the-controller).
+  The reconciler publishes each accepted sandbox preview HTTPRoute through
+  Envoy's method and header filters.
 
 ## Upgrade
 

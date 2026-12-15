@@ -35,6 +35,31 @@ spec:
                 configMapKeyRef:
                   name: oce-agent-reconciler
                   key: OCC_BROWSER_DOMAIN
+            - name: OCC_PREVIEW_DOMAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_PREVIEW_DOMAIN
+            - name: OCC_PREVIEW_GATEWAY
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_PREVIEW_GATEWAY
+            - name: OCC_PREVIEW_ENVOY_NAMESPACE
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_PREVIEW_ENVOY_NAMESPACE
+            - name: OCC_PREVIEW_ENVOY_SERVICE
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_PREVIEW_ENVOY_SERVICE
+            - name: OCC_PREVIEW_ENVOY_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: oce-agent-reconciler
+                  key: OCC_PREVIEW_ENVOY_PORT
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
