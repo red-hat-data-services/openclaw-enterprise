@@ -20,9 +20,15 @@ the Agent's sandbox HTTPRoute.
 - For HTML previews, first configure the
   [public Envoy listener](../../../../../docs/guides/deploy/native-admin.md#enable-html-previews),
   DNS, and a TLS Secret that user browsers trust. Keep the preview domain
-  outside the OCC session cookie domain. OpenShift forwards TLS for each exact Agent hostname to the
-  public listener. The listener serves preview assets under Compute's
-  method and header filters.
+  outside the OCC session cookie domain. OpenShift forwards TLS for each exact
+  Agent hostname to the public listener. The listener serves preview assets
+  under Compute's method and header filters.
+
+  Each Route uses the NetworkPolicy rules already in place for preview routing.
+  Check that `gatewayRouting.public.ingressPeers` selects the OpenShift router
+  pods that reach the public Envoy listener. The OCE preview policies must also
+  allow Envoy to reach the Agent Gateway's sandbox port. With both connections
+  allowed, enabling preview Routes needs no additional NetworkPolicy rules.
 - Use the OpenShift cluster administrator context, `jq`, Python 3, and the
   [OCC CLI](../../../README.md#6-build-the-cli-and-sign-in) with Installation
   administrator access.
