@@ -1430,6 +1430,7 @@
               "flows/agent-plugin-approvals",
               "flows/agent-provisioning",
               "flows/agent-native-admin",
+              "flows/openshift-agent-preview",
               "flows/agent-automations",
               "flows/agent-http-chat",
               "flows/kubernetes-existing-namespace-placement",

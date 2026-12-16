@@ -110,6 +110,23 @@ jobs:
             deploy/rhoai/manifests/openshift/overlays/test \
             deploy/rhoai/manifests/openshift/openshell-git \
             deploy/rhoai/manifests/openshift/openshell-mtls \
+            deploy/rhoai/manifests/openshift/agent-reconciler \
             deploy/rhoai/manifests/widgets; do
             kustomize build "$directory" > /dev/null
           done
+  agent-reconciler:
+    name: Check Agent Gateway and browser reconciliation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "24.22.1"
+          package-manager-cache: false
+      - name: Set up Kubernetes test tools
+        run: bash scripts/ci/setup-tools.sh k3d
+      - name: Exercise the OpenShift add-on on Kubernetes
+        run: bash deploy/rhoai/tests/run-agent-reconciler-integration.sh

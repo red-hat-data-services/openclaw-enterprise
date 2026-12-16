@@ -46,6 +46,10 @@ value silently applies the objects in the current context's project, not in
 
 ## Publish the Agent's browser endpoint
 
+The [Agent reconciler](../openshift/agent-reconciler/README.md) can publish
+per-Agent endpoints automatically for OCC-managed Namespaces. Use the manual
+steps below when the Installation does not use that add-on or wildcard ingress.
+
 If the Installation uses per-Agent ingress, an OpenShift cluster administrator
 publishes each Agent's hostname once. Do this before users select **Open Agent UI**
 or **Open chat**. The Ingress sends browser traffic to the OCC API, which checks

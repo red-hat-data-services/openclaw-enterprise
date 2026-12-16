@@ -2,6 +2,38 @@
 # Prepare private widget preview inputs; do not apply them or deploy Agents.
 set -euo pipefail
 umask 077
+
+if [[ "${1:-}" == --reconciler-settings ]]; then
+  helm -n openclaw-system get values oce -o json |
+    python3 -c '
+import hashlib
+import json
+import sys
+
+values = json.load(sys.stdin)
+routing = values.get("gatewayRouting", {})
+public = routing.get("public", {})
+domains = [entry["hostname"] for entry in public.get("domains", []) if entry["purpose"] == "sandbox"]
+if not routing.get("enabled") or len(domains) != 1 or not domains[0].startswith("*."):
+    sys.exit("Configure one public sandbox preview domain in the OCC Helm release.")
+if values.get("agentNativeAdmin", {}).get("sessionMode", "shared-cookie") != "shared-cookie":
+    sys.exit("Sandbox previews require shared-cookie mode.")
+if public.get("externalPort", 443) != 443 or not public.get("tlsSecretName"):
+    sys.exit("Configure a public TLS Secret and external HTTPS port 443 for the OpenShift router.")
+gateway = routing.get("gatewayName") or "oce-agent-gateways"
+service = "occ-gateway-" + hashlib.sha256(f"openclaw-system/{gateway}".encode()).hexdigest()[:12]
+settings = {
+    "OCC_PREVIEW_DOMAIN": domains[0][2:],
+    "OCC_PREVIEW_GATEWAY": gateway,
+    "OCC_PREVIEW_ENVOY_NAMESPACE": routing.get("envoyNamespace") or "envoy-gateway-system",
+    "OCC_PREVIEW_ENVOY_SERVICE": service,
+    "OCC_PREVIEW_ENVOY_PORT": public.get("listenerPort", 8443),
+}
+for key, value in settings.items():
+    print(f"{key}={value}")
+'
+  exit
+fi
 : "${OCE_CHECKOUT:?Set the checkout matching the installed OCE release}"
 : "${OCC_INPUT_DIRECTORY:?Set the existing private Agent input directory}"
 : "${OCC_NAMESPACE:?Set the OCE Namespace ID for this Agent}"

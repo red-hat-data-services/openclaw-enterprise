@@ -438,7 +438,8 @@ from the Agent's OCC page.
 
 For teammates who already sign in with Keycloak,
 [set up Namespace creator access](manifests/agents/dedicated-namespaces.md).
-Then share [Create an Agent in a dedicated Namespace](manifests/agents/create-agent-in-dedicated-namespace.md).
+To automate the per-Agent OpenShift steps, enable the
+[Agent reconciler](manifests/openshift/agent-reconciler/README.md). Then share [Create an Agent in a dedicated Namespace](manifests/agents/create-agent-in-dedicated-namespace.md).
 
 ## Optional: OpenShell dashboard and Keycloak
 
@@ -483,10 +484,11 @@ for grant selection and verification.
   workspace mode. Follow [Connect Team Claw to Slack](manifests/agents/create-team-claw.md#connect-team-claw-to-slack)
   to bind TokenService-managed Credential Sources and select a channel.
 
-- **Widgets**: `scripts/prepare-widget-preview` prepares the preview inputs;
-  apply `manifests/widgets/` for the public Route and its certificate. The Route
-  reaches the Envoy sandbox listener, so Compute's method and header filters
-  apply.
+- **Widgets** use the [public Envoy listener](../../docs/guides/deploy/native-admin.md#enable-html-previews).
+  Where the OpenShift router needs one Route per preview hostname, enable
+  preview publication in the [Agent reconciler](manifests/openshift/agent-reconciler/README.md#install-the-controller).
+  The reconciler publishes each accepted sandbox preview HTTPRoute through
+  Envoy's method and header filters.
 
 ## Upgrade
 

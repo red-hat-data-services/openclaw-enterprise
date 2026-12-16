@@ -1,0 +1,46 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: oce-agent-reconciler-preview-reader
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: oce-agent-reconciler-preview-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: oce-agent-reconciler-preview-reader
+subjects:
+  - kind: ServiceAccount
+    name: oce-agent-reconciler
+    namespace: openclaw-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oce-agent-reconciler-previews
+rules:
+  - apiGroups: [route.openshift.io]
+    resources: [routes]
+    verbs: [list, create, delete]
+  - apiGroups: [route.openshift.io]
+    resources: [routes/custom-host]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oce-agent-reconciler-previews
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: oce-agent-reconciler-previews
+subjects:
+  - kind: ServiceAccount
+    name: oce-agent-reconciler
+    namespace: openclaw-system
