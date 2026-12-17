@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Package the pinned OpenShell gateway chart into the private input directory;
+# never apply resources.
+set -euo pipefail
+umask 077
+
+: "${OCC_INPUT_DIRECTORY:?Set the private input directory}"
+: "${OPENSHELL_CHART_COMMIT:?Set the pinned OpenShell chart commit}"
+: "${OPENSHELL_CHART_SHA256:?Set the pinned OpenShell source archive sha256}"
+: "${OPENSHELL_CHART_VERSION:?Set the OpenShell chart version}"
+[[ "$OPENSHELL_CHART_COMMIT" =~ ^[a-f0-9]{40}$ ]] ||
+  { echo "OPENSHELL_CHART_COMMIT must be a 40-character hex commit: $OPENSHELL_CHART_COMMIT" >&2; exit 1; }
+[[ "$OPENSHELL_CHART_SHA256" =~ ^[a-f0-9]{64}$ ]] ||
+  { echo "OPENSHELL_CHART_SHA256 must be a 64-character hex sha256: $OPENSHELL_CHART_SHA256" >&2; exit 1; }
+[[ "$OPENSHELL_CHART_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+  { echo "OPENSHELL_CHART_VERSION must be a MAJOR.MINOR.PATCH version: $OPENSHELL_CHART_VERSION" >&2; exit 1; }
+
+repository=$(cd "$(dirname "$0")/.." && pwd -P)
+export OCC_INPUT_DIRECTORY
+OCC_INPUT_DIRECTORY=$(cd "$OCC_INPUT_DIRECTORY" && pwd -P)
+case "$OCC_INPUT_DIRECTORY/" in
+  "$repository/"*) echo 'Keep deployment inputs outside the checkout.' >&2; exit 1 ;;
+esac
+if [[ -n "${OCE_CHECKOUT:-}" ]]; then
+  OCE_CHECKOUT=$(cd "$OCE_CHECKOUT" && pwd -P)
+  case "$OCC_INPUT_DIRECTORY/" in
+    "$OCE_CHECKOUT/"*) echo 'Keep deployment inputs outside the checkout.' >&2; exit 1 ;;
+  esac
+fi
+
+charts_directory="$OCC_INPUT_DIRECTORY/openshell-charts"
+package="$charts_directory/openshell-${OPENSHELL_CHART_VERSION}.tgz"
+install -d -m 700 "$charts_directory"
+# Remove a stale package before fetching: a failed re-run must leave no tgz
+# where the helm upgrade step expects one. The package is fully derived from
+# verified pinned inputs, so replacing it is safe.
+if [[ -e "$package" ]]; then
+  printf 'Replacing the existing chart package at %s.\n' "$package"
+fi
+rm -f "$package"
+
+archive="$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}.tar.gz"
+curl -fL "https://github.com/opendatahub-io/openshell/archive/${OPENSHELL_CHART_COMMIT}.tar.gz" \
+  -o "$archive"
+printf '%s  %s\n' "$OPENSHELL_CHART_SHA256" "$archive" | sha256sum -c
+
+chart_directory="$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell"
+tar -xzf "$archive" -C "$OCC_INPUT_DIRECTORY" "openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell"
+sed -i "s/^version: 0.0.0/version: ${OPENSHELL_CHART_VERSION}/; s/^appVersion: \"0.0.0\"/appVersion: \"${OPENSHELL_CHART_VERSION}\"/" \
+  "$chart_directory/Chart.yaml"
+export OPENSHELL_CHART_VERSION
+yq -e '.version == strenv(OPENSHELL_CHART_VERSION) and .appVersion == strenv(OPENSHELL_CHART_VERSION)' \
+  "$chart_directory/Chart.yaml"
+helm package "$chart_directory" --destination "$charts_directory"
+[[ -f "$package" ]] ||
+  { echo "helm package did not write the expected package at $package." >&2; exit 1; }
+
+printf 'Packaged %s.\n' "$package"
+printf 'No cluster resources were changed.\n'

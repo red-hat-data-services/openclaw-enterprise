@@ -120,7 +120,6 @@ managed workspace mode with an older controller.
 
 ```bash
 : "${OCC_INPUT_DIRECTORY:?Set the private input directory}"
-install -d -m 700 "$OCC_INPUT_DIRECTORY/openshell-charts"
 
 curl -fL https://github.com/kubernetes-sigs/agent-sandbox/releases/download/v1.0.3/sandbox.yaml \
   -o "$OCC_INPUT_DIRECTORY/agent-sandbox-v1.0.3.yaml"
@@ -130,35 +129,30 @@ printf '%s  %s\n' \
 oc apply -f "$OCC_INPUT_DIRECTORY/agent-sandbox-v1.0.3.yaml"
 oc -n agent-sandbox-system rollout status \
   deployment/agent-sandbox-controller --timeout=5m
+```
 
-# The gateway chart is packaged from the same midstream release as the
-# images: the rhaiv line carries chart changes that are not in the upstream
-# chart, so pulling the upstream chart would mix lines. The chart is named
-# "openshell" from 0.1.9 on (it was "helm-chart" before). Fetch the source
-# archive by its immutable commit, not the movable tag, and verify the
-# recorded checksum like every other downloaded artifact.
+The gateway chart is packaged from the same midstream release as the images:
+the rhaiv line carries chart changes that are not in the upstream chart, so
+pulling the upstream chart would mix lines. The chart is named `openshell`
+from 0.1.9 on (it was `helm-chart` before). `package-openshell-chart` fetches
+the source archive by its immutable commit, not the movable tag, verifies the
+recorded checksum like every other downloaded artifact, and writes
+`$OCC_INPUT_DIRECTORY/openshell-charts/openshell-${OPENSHELL_CHART_VERSION}.tgz`.
+
+```bash
 export OPENSHELL_CHART_COMMIT=87738c5489088065caed6e55fcd9b6f12e3665d0
-rm -f "$OCC_INPUT_DIRECTORY/openshell-charts/openshell-0.1.12.tgz"
-curl -fL "https://github.com/opendatahub-io/openshell/archive/${OPENSHELL_CHART_COMMIT}.tar.gz" \
-  -o "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}.tar.gz" &&
-  printf '%s  %s\n' \
-    81feda20cd03ad40a4dbe16886de235e583694d30cd97add66597bbeadfaf7c1 \
-    "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}.tar.gz" |
-    sha256sum -c &&
-  tar -xzf "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}.tar.gz" \
-    -C "$OCC_INPUT_DIRECTORY" "openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell" &&
-  sed -i 's/^version: 0.0.0/version: 0.1.12/; s/^appVersion: "0.0.0"/appVersion: "0.1.12"/' \
-    "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell/Chart.yaml" &&
-  yq -e '.version == "0.1.12" and .appVersion == "0.1.12"' \
-    "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell/Chart.yaml" &&
-  helm package "$OCC_INPUT_DIRECTORY/openshell-${OPENSHELL_CHART_COMMIT}/deploy/helm/openshell" \
-    --destination "$OCC_INPUT_DIRECTORY/openshell-charts"
+export OPENSHELL_CHART_SHA256=81feda20cd03ad40a4dbe16886de235e583694d30cd97add66597bbeadfaf7c1
+export OPENSHELL_CHART_VERSION=0.1.12
+deploy/rhoai/scripts/package-openshell-chart
+```
 
+```bash
+: "${OPENSHELL_CHART_VERSION:?Export the packaging pins first}"
 oc create namespace openshell-system --dry-run=client -o yaml | oc apply -f -
 oc apply -f deploy/rhoai/manifests/openshift/base/openshell/openshell-gateway-network-policy.yaml
 oc apply -f deploy/rhoai/manifests/openshift/base/openshell/control-plane-openshell-egress.yaml
 helm upgrade --install openshell-gateway \
-  "$OCC_INPUT_DIRECTORY/openshell-charts/openshell-0.1.12.tgz" \
+  "$OCC_INPUT_DIRECTORY/openshell-charts/openshell-${OPENSHELL_CHART_VERSION}.tgz" \
   --namespace openshell-system \
   -f deploy/rhoai/manifests/openshift/openshell-gateway-values.yaml \
   --wait --timeout 7m
