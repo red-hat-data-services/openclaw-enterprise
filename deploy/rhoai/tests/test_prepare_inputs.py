@@ -213,6 +213,14 @@ class PrepareInputsTests(unittest.TestCase):
         )
         self.assertEqual(values["gatewayRouting"]["enabled"], False)
 
+    def test_bootstrap_sets_git_coauthor_default(self):
+        # Browser access stays off during bootstrap, but the new-Agent verified
+        # identity default is ready before the operator enables the launcher.
+        self.prepare()
+        values = self.yaml_document(self.inputs / "values.yaml")
+        self.assertIs(values["agentNativeAdmin"]["enabled"], False)
+        self.assertIs(values["agentNativeAdmin"]["gitCoauthor"], True)
+
     def test_bootstrap_sets_the_api_server_port(self):
         # OVN-Kubernetes applies egress policy after the kubernetes Service
         # translates port 443. The chart policies that use cluster.port must

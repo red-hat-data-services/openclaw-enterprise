@@ -14,9 +14,12 @@ in the Agent Configuration. Assign human access in OCC IAM.
 ## Enable the launcher
 
 `prepare-inputs` fills `agentNativeAdmin.domain` with `agents.` plus the Console
-host's parent domain. Check that Agent hosts under that suffix resolve to
-the serving OpenShift router. With shared browser sessions, reserve the
-Console and Agent hosts' parent domain for trusted OCE ingress. See
+host's parent domain. It also writes `agentNativeAdmin.gitCoauthor: true`, so
+Agents created after the launcher is enabled inherit the verified OCE account
+mapping. Existing Agents keep their saved Configuration. Check that Agent hosts
+under that suffix resolve to the serving OpenShift router. With shared browser
+sessions, reserve the Console and Agent hosts' parent domain for trusted OCE
+ingress. See
 [production requirements](../../../../docs/guides/deploy/native-admin.md#production-requirements).
 
 Enable the launcher and roll the control plane:

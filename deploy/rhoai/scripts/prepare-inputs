@@ -130,6 +130,7 @@ if [[ "$mode" == bootstrap ]]; then
   # See deploy/rhoai/manifests/agents/native-admin.md. The private Gateway hostname is
   # written now so enabling routing later never derives the short ".svc" form.
   yq -i '.agentNativeAdmin.enabled = false |
+    .agentNativeAdmin.gitCoauthor = true |
     .gatewayRouting.enabled = false |
     .gatewayRouting.private.hostname = strenv(PRIVATE_GATEWAY_HOST)' "$OCC_INPUT_DIRECTORY/values.yaml"
   yq -i '.drivers.compute.configuration.network.gatewayTrustedProxyCidrs = ["127.0.0.1/32"] |

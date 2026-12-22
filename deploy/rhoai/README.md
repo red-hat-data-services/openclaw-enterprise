@@ -296,7 +296,10 @@ inputs must be in place before the OCC install.
 `agentNativeAdmin.domain` is `agents.` plus the Console host's parent domain,
 for example `agents.$CLUSTER_APPS_DOMAIN`. The chart requires this suffix even
 with the launcher disabled, because the Console session cookie is scoped to the
-shared parent domain. A retained `values.yaml` keeps an existing value.
+shared parent domain. `prepare-inputs` also writes
+`agentNativeAdmin.gitCoauthor: true`, so new Agents created after browser
+access is enabled inherit the verified OCE account mapping. A retained
+`values.yaml` keeps an existing value.
 
 Generate the bootstrap administrator credentials once, then create the
 bootstrap Secret before Helm. The chart reads `admin-password` and
