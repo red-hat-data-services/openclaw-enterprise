@@ -106,7 +106,6 @@ try {
   process.on("SIGINT", onInterrupt);
   process.on("SIGTERM", onTerminate);
   let history: Awaited<ReturnType<typeof migrateWithHistory>>;
-  let agentInteractPending: true | undefined;
   try {
     history = await migrateWithHistory(pool, {
       checkOnly,
@@ -114,9 +113,6 @@ try {
       requireCurrent,
       installationId,
       reportCleanup: (line) => process.stderr.write(`${line}\n`),
-      reportAgentInteract: (pending) => {
-        agentInteractPending = pending || undefined;
-      },
     });
   } finally {
     migrationFinished = true;
@@ -127,7 +123,7 @@ try {
   }
   const checkedEvent = guardedCheck ? "migration.checked-for-installation" : "migration.checked";
   const event = checkOnly ? checkedEvent : "migration.completed";
-  process.stdout.write(`${JSON.stringify({ event, history, agentInteractPending })}\n`);
+  process.stdout.write(`${JSON.stringify({ event, history })}\n`);
   emitOccLogEvent(logger, { event });
 } catch (error) {
   let code = "MIGRATION_FAILED";
@@ -149,7 +145,6 @@ try {
       error.code === "MIGRATION_CREDENTIAL_CUTOVER_BLOCKED" ||
       error.code === "MIGRATION_DEVICE_LOGIN_PENDING" ||
       error.code === "MIGRATION_DATABASE_BUSY" ||
-      error.code === "MIGRATION_AGENT_INTERACT_INVALID" ||
       error.code === "MIGRATION_LEGACY_PROXY_REFERENCES" ||
       error.code === "MIGRATION_NAMESPACE_SECRETS_REMAIN" ||
       error.code === "MIGRATION_LEGACY_CONFIGURATION_BINDINGS" ||

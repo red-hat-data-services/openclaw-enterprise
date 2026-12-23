@@ -217,7 +217,6 @@
       "path": "tests/integration/postgres-production-wireup.test.ts",
       "expectedTests": [
         "production bootstrap registers supplied administrator credentials that can authenticate",
-        "the first restart must preserve migrated Agent chat grants",
         "configured read grants fence Namespace IAM mutations through COMMIT",
         "plugin publication holds its configured Namespace grant through COMMIT",
         "create Role: configuration first",
@@ -232,7 +231,6 @@
       "ownership": {
         "cases": {
           "production bootstrap registers supplied administrator credentials that can authenticate": "installation/initialize",
-          "the first restart must preserve migrated Agent chat grants": "drivers/iam/grant-access",
           "configured read grants fence Namespace IAM mutations through COMMIT": "drivers/iam/grant-access",
           "plugin publication holds its configured Namespace grant through COMMIT": "drivers/plugin/publish",
           "create Role: configuration first": "drivers/iam/grant-access",
@@ -390,8 +388,6 @@
     {
       "path": "tests/integration/postgres-staged-strands-credential-binding.test.ts",
       "expectedTests": [
-        "guarded model-only Agents keep independent launches and survive peer Stop",
-        "two authorized Agents share a guarded stock Box Namespace with OpenAI, rotating credentials, independent Stop, and drift refusal",
         "Box deployment refuses excessive public-only ranges after the ceiling changes",
         "managed Box refuses projected service credentials before creating a revision",
         "Strands Box admitted credentials preserve exact Agent and Source authority",
@@ -408,8 +404,6 @@
           "the ARM64 receiver delivers the selected model only with development enabled": "drivers/sandbox/strands-box/serve-model",
           "the stock interceptor receives the selected model with development off": "drivers/sandbox/strands-box/serve-model",
           "stock Box refreshes private HTTPS destinations alongside the public model on port 443": "drivers/sandbox/strands-box/enforce-policy",
-          "guarded model-only Agents keep independent launches and survive peer Stop": "drivers/sandbox/strands-box/enforce-policy",
-          "two authorized Agents share a guarded stock Box Namespace with OpenAI, rotating credentials, independent Stop, and drift refusal": "drivers/sandbox/strands-box/enforce-policy",
           "two Agents share a protected Source and retain independent deployment and withdrawal": "drivers/sandbox/strands-box/enforce-policy",
           "Box deployment refuses excessive public-only ranges after the ceiling changes": "network/enforce-egress",
           "managed Box refuses projected service credentials before creating a revision": "drivers/sandbox/strands-box/enforce-policy"
@@ -449,18 +443,10 @@
     {
       "path": "tests/integration/postgres-staged-strands-github-admission.test.ts",
       "expectedTests": [
-        "rendered stock GitHub profile deploys and retries a model-only Agent without enrollment",
-        "rendered stock GitHub profile scopes Git writes and authenticated metadata reads",
-        "Strands Box grants issue and pull request reads by name and ID until repository withdrawal",
-        "Strands Box grants commit checks and statuses reads with guardRepositoryFamily until revoked",
-        "Box grants selected repositories Git and API access with public Git disabled",
-        "Strands Box deploys the model after an editor removes the last repository but keeps the account",
         "Strands Box refuses activation when Stop commits after material preparation"
       ],
       "ownership": {
         "cases": {
-          "rendered stock GitHub profile deploys and retries a model-only Agent without enrollment": "drivers/sandbox/strands-box/enforce-policy",
-          "rendered stock GitHub profile scopes Git writes and authenticated metadata reads": "drivers/sandbox/strands-box/enforce-policy",
           "Strands Box refuses activation when Stop commits after material preparation": "drivers/sandbox/strands-box/enforce-policy",
           "Strands Box refuses activation when a new deploy supersedes the prepared revision": "drivers/sandbox/strands-box/enforce-policy",
           "Strands Box refuses material when repository access narrows during a custody read": "drivers/sandbox/strands-box/enforce-policy",
@@ -776,7 +762,6 @@
       "path": "tests/integration/postgres-api-request-audit.test.ts",
       "expectedTests": [
         "PostgreSQL asynchronously records scoped API observations across the route inventory",
-        "PostgreSQL records every Gateway extension and one authorized deployment for large manifests",
         "PostgreSQL retains the mutation and result audit when an admitted client disconnects",
         "Milestone 4 permits authorized work while the PostgreSQL audit writer is unavailable",
         "an audit outage permits exact-grant evidence reads and denies a signed-in caller without that grant",
@@ -826,7 +811,6 @@
       "expectedTests": [
         "Default users create Agents in the default Namespace and own what they create",
         "an iam configuration change at restart revokes Group grants and keeps what members created",
-        "Agent Owners can lose chat without losing operations across restarts",
         "a session revoked while a Default user's deploy waits commits no Agent grant",
         "an iam configuration change and a member's create commit one after the other",
         "an Agent Owner binding deleted while its owner's deploy waits commits no Agent grant"
@@ -1322,13 +1306,6 @@
       ],
       "ownership": {
         "scenario": "identity/connect-database"
-      }
-    },
-    {
-      "path": "tests/integration/installation-agent-system-prompt.test.ts",
-      "expectedTests": ["Installation prompt edits preserve authorization and admitted text"],
-      "ownership": {
-        "scenario": "agent/deploy"
       }
     },
     {

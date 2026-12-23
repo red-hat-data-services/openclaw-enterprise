@@ -15,7 +15,7 @@ type WireObject = Record<string, unknown>;
 type GatewaySnapshot = Pick<
   AgentRevision | AgentRevisionResponse["data"],
   "id" | "configurationId" | "configurationGeneration" | "configuration" | "harness"
-> & { gatewayManagedMode?: boolean; promptAddition?: string };
+> & { gatewayManagedMode?: boolean };
 type DeploymentObservation = {
   metadata: { annotations: WireObject; generation?: unknown; uid?: unknown };
   spec: { replicas?: unknown; strategy?: unknown; template?: unknown };
@@ -221,25 +221,6 @@ function expectedGatewayDocument(snapshot: GatewaySnapshot): WireObject {
       },
     },
   };
-  if (snapshot.promptAddition) {
-    // This fixture has no custom load paths. A nonempty prompt enables only the
-    // managed image plugin and the two hooks needed to add its instructions.
-    const plugins = spread(document.plugins);
-    document.plugins = {
-      ...plugins,
-      ...(Array.isArray(plugins.allow) && plugins.allow.length > 0
-        ? { allow: [...plugins.allow, "oce-system-prompt"] }
-        : {}),
-      load: { paths: ["/app/oce-plugins/oce-system-prompt"] },
-      entries: {
-        ...spread(plugins.entries),
-        "oce-system-prompt": {
-          enabled: true,
-          hooks: { allowConversationAccess: true, allowPromptModification: true },
-        },
-      },
-    };
-  }
   const provider = field(snapshot.harness.configuration, "modelProvider");
   if (snapshot.harness.id === "openclaw" && provider !== undefined) {
     const models = document.models;
@@ -381,12 +362,7 @@ export async function assertReadyGateway(
     if (data === null || data === undefined) {
       throw new TypeError("Expected ConfigMap data");
     }
-    const files = ["openclaw.json"];
-    if (snapshot.promptAddition) {
-      files.push("system-prompt.txt");
-      assert.equal(field(data, "system-prompt.txt"), snapshot.promptAddition);
-    }
-    assert.deepEqual(Object.keys(data).sort(), files);
+    assert.deepEqual(Object.keys(data), ["openclaw.json"]);
     assert.deepEqual(
       JSON.parse(String(field(data, "openclaw.json"))),
       expectedNativeDocument,
@@ -406,7 +382,7 @@ export async function assertReadyGateway(
     assert.deepEqual(configMap, {
       defaultMode: 0o644,
       name: field(configurationMetadata, "name"),
-      items: files.map((key) => ({ key, path: key })),
+      items: [{ key: "openclaw.json", path: "openclaw.json" }],
       optional: false,
     });
     const container = field(podSpec.containers, "0");

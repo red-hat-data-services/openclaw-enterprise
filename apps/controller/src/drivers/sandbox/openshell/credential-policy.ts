@@ -1,9 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
-import { isGitHubRepositoryMetadataRequest } from "../../repo/github/access/registry.ts";
 import {
   ANY_EXECUTABLE,
   bindingUsesHeader,
-  injectionRequestMatch,
   revisionCredentialSourceSnapshot,
   DIRECT_CREDENTIAL_ENVIRONMENT_MAX_LENGTH,
   hostPatternsMayOverlap,
@@ -483,13 +481,12 @@ export function compileOpenShellCredentialPolicy(
       if (plugin && !managedPluginRequestAllowed(plugin, environment, request)) {
         credentialPolicyFailure();
       }
-      // Native GitHub App tokens only support the registered metadata GETs among API reads.
+      // Only the OCC issuer admits repository API reads on the current live App path.
       if (
         nativeSourceOwner &&
         binding.consumer.kind === "repository" &&
         request.host === "api.github.com" &&
-        method === "GET" &&
-        !isGitHubRepositoryMetadataRequest(injectionRequestMatch(request))
+        method === "GET"
       ) {
         credentialPolicyFailure();
       }

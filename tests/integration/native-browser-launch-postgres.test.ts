@@ -17,9 +17,9 @@ import {
   adminEmail,
   assertNativeGitCoauthorClaim,
   assertSocketClosesAfterMutation,
-  createAgentPermissionSession,
   createApi,
   createNativeAgent,
+  createReadOperateSession,
   ensureBootstrap,
   listen,
   nativeGet,
@@ -592,12 +592,11 @@ test(
 
     // Use a distinct parent account and carry only its redeemed Agent handle
     // on each upgrade. The second connection reads the parent's current email status.
-    const contributor = await createAgentPermissionSession(
+    const contributor = await createReadOperateSession(
       api,
       target.namespace.id,
       target.agent.id,
       "host-only-credit",
-      ["interact"],
     );
     const { email, name } = contributor.credentials;
     const hostOnlyCookie = await launchNativeBrowserSession(api, contributor.session, target);

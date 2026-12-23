@@ -149,11 +149,6 @@ export type StagedRepositoryCredentialAdmission = (input: {
   readonly enforceAdmissionOptOut?: boolean;
 }) =>
   | {
-      readonly repositoryAccess: readonly {
-        readonly repository: string;
-        readonly access: "read" | "write";
-        readonly operations: readonly string[];
-      }[];
       readonly credentialRequests: readonly CredentialInjectionRule[];
       readonly publicRepositoryMetadataRequests: readonly DeploymentRequestMatch[];
       readonly deploymentNetworkGrants?: readonly SandboxDeploymentNetworkGrant[];

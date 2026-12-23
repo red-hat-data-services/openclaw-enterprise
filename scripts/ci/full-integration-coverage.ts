@@ -1,4 +1,3 @@
-import { isQaMatrixRequest } from "./full-integration-preflight.ts";
 import { optionalRecord as record } from "./records.ts";
 
 type TestCounts = {
@@ -25,26 +24,12 @@ type TerminalEvent = {
   };
 };
 
-function releaseDispatch(env: NodeJS.ProcessEnv) {
-  return (
-    env.GITHUB_EVENT_NAME === "workflow_dispatch" &&
-    env.GITHUB_WORKFLOW_REF ===
-      "openclaw/openclaw-enterprise/.github/workflows/release-oce.yml@refs/heads/main"
-  );
+export function runsFullIntegration(workflow: string | undefined): boolean {
+  return workflow === "Full Integration" || workflow === "Release OCE";
 }
 
-export function runsFullIntegration(env: NodeJS.ProcessEnv): boolean {
-  return (
-    (env.GITHUB_WORKFLOW === "Release OCE" && releaseDispatch(env)) ||
-    (isQaMatrixRequest(env) && env.OCC_CI_FULL_INTEGRATION === "true")
-  );
-}
-
-export function recordsCoverage(env: NodeJS.ProcessEnv): boolean {
-  // The release checkout action sets the old name for earlier test runners.
-  // The dispatch checkout still aggregates as Release OCE.
-  const releaseCheckout = env.GITHUB_WORKFLOW === "Full Integration" && releaseDispatch(env);
-  return env.GITHUB_WORKFLOW === "CI" || runsFullIntegration(env) || releaseCheckout;
+export function recordsCoverage(workflow: string | undefined): boolean {
+  return workflow === "CI" || runsFullIntegration(workflow);
 }
 
 function isTestId(value: unknown): value is number {

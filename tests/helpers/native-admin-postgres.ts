@@ -551,6 +551,16 @@ export async function createAgentPermissionSession(
   };
 }
 
+export async function createReadOperateSession(
+  api: NativeApi,
+  namespaceId: string,
+  agentId: string,
+  label: string,
+  action: PermissionAction = "operate",
+) {
+  return createAgentPermissionSession(api, namespaceId, agentId, label, ["read", action]);
+}
+
 export function trustLocalUpstreamCertificate(t: TestContext, cert: string) {
   const previous = getCACertificates("default");
   setDefaultCACertificates([...previous, cert]);

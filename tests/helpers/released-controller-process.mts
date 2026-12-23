@@ -70,14 +70,7 @@ const pool = new Pool({ connectionString: databaseUrl });
 const state = new PostgresPlatformState(pool);
 const installation = await state.loadInstallation();
 assert.ok(installation, "The selected image must load the bootstrapped Installation.");
-const configuredIAM = process.env.OCC_TEST_CONTROLLER_IAM;
-const policy = defaultUsersIAM();
-if (configuredIAM === "legacy") {
-  // This fixture is mounted from the candidate checkout even in the old image.
-  for (const role of policy.roles) {
-    role.permissions = role.permissions.filter((permission) => permission !== "agent:interact");
-  }
-}
+const configuredIAM = process.env.OCC_TEST_CONTROLLER_IAM === "1";
 const writesConnection = process.env.OCC_TEST_CONTROLLER_ROLE === "candidate" && !configuredIAM;
 const baseURL = process.env.OCC_AUTH_BASE_URL;
 const agentDomain = process.env.OCC_AGENT_NATIVE_ADMIN_DOMAIN;
@@ -137,7 +130,7 @@ const controller = new OpenClawController(installation, {
   ...(configuredIAM
     ? {
         iamConfiguration: controllerIAMConfiguration({
-          ...policy,
+          ...defaultUsersIAM(),
           roleBindings: [
             {
               group: "default-user",
@@ -150,9 +143,6 @@ const controller = new OpenClawController(installation, {
     : {}),
   ...(writesConnection ? { oauthIssuer: await fixtureIssuer() } : {}),
 });
-// As in production API startup, initialize the ceiling before starting a worker.
-// Older images predate the Installation network policy.
-await controller.initializeSandboxNetworkPolicyCeiling?.();
 const iamDriver = new NativeIAMDriver(state, { id: "compatibility-iam" });
 controller.registerDriver(iamDriver);
 controller.selectDriver("iam", iamDriver.id);

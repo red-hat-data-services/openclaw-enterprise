@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -213,17 +214,6 @@ class PrepareInputsTests(unittest.TestCase):
         )
         self.assertEqual(values["gatewayRouting"]["enabled"], False)
 
-    def test_bootstrap_sets_the_api_server_port(self):
-        # OVN-Kubernetes applies egress policy after the kubernetes Service
-        # translates port 443. The chart policies that use cluster.port must
-        # open the API server port of the EndpointSlice, not the default 443.
-        self.prepare()
-        cluster = self.yaml_document(self.inputs / "values.yaml")["cluster"]
-        self.assertEqual(cluster["port"], 6443)
-        self.assertEqual(
-            cluster["cidrs"], ["172.30.0.1/32", "10.0.0.1/32", "10.0.0.2/32"]
-        )
-
     def test_bootstrap_selects_admission_assigned_pod_identity(self):
         # The stock restricted-v2 SCC assigns UIDs and fsGroups only when the
         # chart and Compute omit the fixed 1000 defaults.
@@ -273,6 +263,10 @@ class PrepareInputsTests(unittest.TestCase):
             ["providerHarness"]["address"],
             OPENSHELL_SERVICE_IP,
         )
+        self.assertEqual(
+            installation["sandboxNetworkPolicyCeiling"][0]["id"],
+            "codex-model-egress",
+        )
 
     def test_merged_installation_admits_source_control_egress_binaries(self):
         self.prepare()
@@ -305,6 +299,69 @@ class PrepareInputsTests(unittest.TestCase):
             [endpoint["host"] for endpoint in source_control[0]["endpoints"]],
             ["github.com", "api.github.com"],
         )
+
+    def test_merged_installation_delegates_codex_model_egress(self):
+        self.prepare()
+        self.merge_fragment()
+        ceiling = [
+            entry for entry in self.installation()["sandboxNetworkPolicyCeiling"]
+            if entry["id"] == "codex-model-egress"
+        ]
+        self.assertEqual(len(ceiling), 1)
+        # The delegated ceiling must name the Codex binary the runtime image
+        # ships. A version bump that skips this path leaves the per-Agent
+        # model-egress addition unmatched and api.openai.com unreachable.
+        dockerfile = (REPOSITORY / "deploy/runtime/Dockerfile").read_text()
+        version = re.search(
+            r"^ENV OPENAI_CODEX_VERSION=(\S+)$", dockerfile, re.MULTILINE
+        )
+        self.assertIsNotNone(
+            version, "deploy/runtime/Dockerfile pins no OPENAI_CODEX_VERSION"
+        )
+        binary = (
+            "/app/node_modules/openclaw/node_modules/.pnpm/"
+            f"@openai+codex@{version.group(1)}-linux-x64/node_modules/@openai/codex/"
+            "vendor/x86_64-unknown-linux-musl/bin/codex"
+        )
+        self.assertEqual(
+            ceiling[0],
+            {
+                "id": "codex-model-egress",
+                "binary": binary,
+                "host": "api.openai.com",
+                "ports": [{"from": 443, "to": 443}],
+            },
+        )
+        # The agents guide tells operators to save this exact binary on the Agent.
+        guide = (RHOAI / "manifests/agents/README.md").read_text()
+        exported = re.search(
+            r"^export CODEX_BINARY='([^']+)'$", guide, re.MULTILINE
+        )
+        self.assertIsNotNone(exported, "agents guide exports no CODEX_BINARY")
+        self.assertEqual(exported.group(1), binary)
+        # The controller's approved Codex binaries are a separate pin: deployment
+        # admission intersects them with the ceiling and refuses anything else,
+        # so the ceiling path must be an exact array member, not a substring.
+        artifacts = (
+            REPOSITORY
+            / "apps/controller/src/drivers/sandbox/openshell/codex-artifacts.ts"
+        ).read_text()
+        block = re.search(
+            r"OPEN_SHELL_CODEX_BINARIES = \[(.*?)\] as const", artifacts, re.DOTALL
+        )
+        self.assertIsNotNone(
+            block, "controller pins no OPEN_SHELL_CODEX_BINARIES array"
+        )
+        approved = re.findall(r'"([^"]+)"', block.group(1))
+        # A controller refactor that stops writing quoted paths inline (hoisted
+        # constants, template literals) empties this extraction; fail with the
+        # file to update rather than a bare membership error.
+        self.assertTrue(
+            approved,
+            "extract no paths from OPEN_SHELL_CODEX_BINARIES; update this "
+            "extraction for the current openshell/codex-artifacts.ts",
+        )
+        self.assertIn(binary, approved)
 
     def test_merged_installation_selects_the_credential_proxy(self):
         self.prepare()
@@ -384,6 +441,9 @@ class PrepareInputsTests(unittest.TestCase):
         # An unset StorageClass silently takes the cluster default; the profile
         # assumes gp3-csi like its OCE gateway PVC.
         self.assertEqual(values["server"]["workspaceStorageClass"], "gp3-csi")
+        self.assertFalse(
+            (RHOAI / "manifests/openshift/openshell-workspace-values.yaml").exists()
+        )
 
     def test_network_policies_admit_managed_supervisors(self):
         gateway = self.yaml_document(
@@ -433,6 +493,19 @@ class PrepareInputsTests(unittest.TestCase):
             [{"from": [supervisor_peer],
               "ports": [{"protocol": "TCP", "port": 10443}]}],
         )
+        # Service mode refuses operatorWorkspaceResources, so the worker never
+        # writes the workspace roles named by this ClusterRole.
+        self.assertFalse(
+            (RHOAI / "manifests/openshift/base/openshell/"
+             "openshell-workspace-writer-clusterrole.yaml").exists()
+        )
+        kustomization = self.yaml_document(
+            RHOAI / "manifests/openshift/base/openshell/kustomization.yaml"
+        )
+        self.assertNotIn(
+            "openshell-workspace-writer-clusterrole.yaml",
+            kustomization["resources"],
+        )
 
     def test_routing_kustomization_registers_managed_supervisor_ingress(self):
         kustomization = self.yaml_document(
@@ -464,6 +537,48 @@ class PrepareInputsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
             "name: openshell-managed-supervisor-ingress", result.stdout
+        )
+
+    def test_openshell_git_admits_managed_supervisors(self):
+        fragment = self.yaml_document(
+            RHOAI / "manifests/openshift/openshell-git/oce.fragment.yaml"
+        )
+        managed = [
+            client for client in fragment["openshellGit"]["clients"]
+            if (client.get("podSelector") or {}).get("matchLabels", {}).get(
+                "openshell.ai/boundary-role"
+            ) == "supervisor"
+        ]
+        self.assertEqual(len(managed), 1)
+        # Managed supervisors live in OpenShell-created namespaces; the
+        # operator-mode openshell.ai/openclaw-workspace label matches none of
+        # them, so a reverted selector silently cuts off the prepared Git
+        # service on 8445.
+        self.assertEqual(
+            managed[0]["namespaceSelector"],
+            {"matchLabels": {
+                "openshell.ai/managed-by": "openshell",
+                "openshell.ai/gateway-id": "openshell-gateway",
+            }},
+        )
+        self.assertEqual(
+            managed[0]["podSelector"],
+            {"matchLabels": {
+                "openshell.ai/managed-by": "openshell",
+                "openshell.ai/boundary-role": "supervisor",
+                "openshell.ai/gateway-id": "openshell-gateway",
+            }},
+        )
+        self.assertEqual(fragment["openshellGit"]["port"], 8445)
+        self.assertNotIn(
+            "openshell.ai/openclaw-workspace",
+            json.dumps(fragment["openshellGit"]["clients"]),
+        )
+        # The operator-mode egress rule is gone. It was never registered in a
+        # kustomization, so no render check catches its return.
+        self.assertFalse(
+            (RHOAI / "manifests/openshift/openshell-git/"
+             "supervisor-egress.yaml").exists()
         )
 
     def test_chart_renders_openshift_dns_peer_selector(self):
@@ -653,67 +768,6 @@ class PrepareInputsTests(unittest.TestCase):
         self.assertEqual(
             static_labels["gateway.envoyproxy.io/owning-gateway-name"],
             chart_labels["gateway.envoyproxy.io/owning-gateway-name"],
-        )
-
-    def test_chart_policy_opens_api_server_port_for_tenant_bindings(self):
-        helm = shutil.which("helm")
-        if helm is None:
-            if os.environ.get("CI"):
-                self.fail("helm is not on PATH; the chart render guard cannot run")
-            self.skipTest("Install helm on PATH to render the tenant bindings CronJob.")
-        self.prepare()
-        # Render as the README routing section does: the same upgrade enables
-        # private routing and the automatic tenant RoleBindings.
-        values = self.inputs / "tenant-bindings-values.yaml"
-        shutil.copyfile(self.inputs / "values.yaml", values)
-        result = self.run_command(
-            "yq", "-i",
-            '.gatewayRouting.enabled = true | '
-            '.gatewayRouting.gatewayClassName = "eg" | '
-            '.gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key" | '
-            '.tenantRoleBindings.enabled = true',
-            str(values),
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        result = self.run_command(
-            helm, "template", "oce",
-            str(REPOSITORY / "deploy/helm/openclaw-enterprise"),
-            "--namespace", "openclaw-system",
-            "-f", str(values),
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        rendered = self.directory / "tenant-bindings-rendered.yaml"
-        rendered.write_text(result.stdout)
-        result = self.run_command(
-            "yq", "eval-all", "-o=json", "-I=0",
-            '[select(.kind == "CronJob")]', str(rendered),
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        cronjobs = json.loads(result.stdout)
-        self.assertEqual(len(cronjobs), 1, "chart rendered no tenant bindings CronJob")
-        pod_template = cronjobs[0]["spec"]["jobTemplate"]["spec"]["template"]
-        labels = pod_template["metadata"]["labels"]
-        # The CronJob has no other path to the Kubernetes API: the chart's
-        # own policy must select its Pods and open the API server port that
-        # prepare-inputs found, to the Service address and to each endpoint.
-        # With the chart default, 443, every run ends on a timeout on
-        # OVN-Kubernetes and no Namespace gets Ready.
-        result = self.run_command(
-            "yq", "eval-all", "-o=json", "-I=0",
-            '[select(.kind == "NetworkPolicy" and '
-            '.metadata.name == "openclaw-enterprise-tenant-bindings")]',
-            str(rendered),
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        policies = json.loads(result.stdout)
-        self.assertEqual(len(policies), 1)
-        for key, value in policies[0]["spec"]["podSelector"]["matchLabels"].items():
-            self.assertEqual(labels.get(key), value)
-        rule = policies[0]["spec"]["egress"][0]
-        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": 6443}])
-        self.assertEqual(
-            [peer["ipBlock"]["cidr"] for peer in rule["to"]],
-            ["172.30.0.1/32", "10.0.0.1/32", "10.0.0.2/32"],
         )
 
     def test_image_pins_overlay_matches_gateway_values(self):

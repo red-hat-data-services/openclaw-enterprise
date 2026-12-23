@@ -2644,6 +2644,7 @@ export function registerSharingCredentialsAndChannelsCases(
     await login(page, fixture, detail);
     const panel = page.getByRole("region", { name: "Share Agent", exact: true });
     await panel.getByLabel("Existing person’s Principal ID").fill(person.principal.id);
+    await panel.getByRole("checkbox").check();
     await panel.getByRole("button", { name: "Share Agent", exact: true }).click();
     await panel.getByText("Outcome unknown.", { exact: false }).waitFor();
     await panel.getByText("Namespace discovery is enabled.", { exact: true }).waitFor();
@@ -2697,7 +2698,7 @@ export function registerSharingCredentialsAndChannelsCases(
     const agent = await fixture.createAgent(namespace.id, name, nativeValues(name));
     const scope = { namespaceId: namespace.id, resourceId: agent.id };
     restrict(fixture.policy, "administer", "agent", scope);
-    const interact = restrict(fixture.policy, "interact", "agent", scope);
+    const operate = restrict(fixture.policy, "operate", "agent", scope);
     const path = `/namespaces/${namespace.id}/agents/${agent.id}`;
     const status = `${path}/native-admin`;
     const permissions = `${path}/permissions`;
@@ -2720,7 +2721,7 @@ export function registerSharingCredentialsAndChannelsCases(
       1,
     );
     await expectNativeAdminHidden(page);
-    return { namespace, agent, interact, status, permissions, url };
+    return { namespace, agent, operate, status, permissions, url };
   }
 
   test("Header Refresh restores chat on the same Agent after an audited denial", async (t) => {
@@ -2775,7 +2776,7 @@ export function registerSharingCredentialsAndChannelsCases(
 
     // The loaded permissions still allow the card to ask. The Controller now refuses the exact Agent.
     restrict(fixture.policy, "administer", "agent", scope);
-    const interact = restrict(fixture.policy, "interact", "agent", scope);
+    const operate = restrict(fixture.policy, "operate", "agent", scope);
     const denied = responseTo(page, "GET", fixture.origin + statusPath);
     await page.getByRole("button", { name: "Refresh access", exact: true }).click();
     const refusal = await denied;
@@ -2793,14 +2794,14 @@ export function registerSharingCredentialsAndChannelsCases(
       await page.reload();
       const granted = await revisit;
       assert.equal(granted.status(), 200);
-      assert.equal(responseData(await granted.json()).interact, true);
+      assert.equal(responseData(await granted.json()).operate, true);
       await waitForSettledFetches(page, permissionsPath, 1);
       await waitForIdleFetches(page);
       assert.equal(pathRequests(requests, "GET", statusPath).length, reads);
       await expectNativeAdminHidden(page);
       assert.equal(await page.locator(".agent-ui-launch[href]").count(), 0);
     };
-    liftRestriction(fixture.policy, interact);
+    liftRestriction(fixture.policy, operate);
     await revisitAfterGrant();
 
     // Pause the GET before it reaches the Controller. The permission read and its continuations
@@ -2817,7 +2818,7 @@ export function registerSharingCredentialsAndChannelsCases(
       const checked = await answer;
       assert.equal(checked.status(), 200);
       const permissions = responseData(await checked.json());
-      assert.equal(permissions.interact, true);
+      assert.equal(permissions.operate, true);
       assert.equal(permissions.administer, false);
       await waitForSettledFetches(page, permissionsPath, before + 1);
       await waitForIdleFetches(page, { except: statusPath });
@@ -2842,7 +2843,7 @@ export function registerSharingCredentialsAndChannelsCases(
 
     // The fresh summary permits a check, but only the status request can authorize the launch.
     const finishDenied = await startRetry();
-    const withdrawn = restrict(fixture.policy, "interact", "agent", scope);
+    const withdrawn = restrict(fixture.policy, "operate", "agent", scope);
     const refusedAgain = await finishDenied();
     assert.equal(refusedAgain.status(), 403);
     assert.equal(denials().length, 3);
@@ -2891,13 +2892,13 @@ export function registerSharingCredentialsAndChannelsCases(
     await waitForEnabled(refresh);
     const launch = page.locator(".agent-ui-launch");
     const mounted = await launch.elementHandle();
-    const revoked = restrict(fixture.policy, "interact", "agent", scope);
+    const revoked = restrict(fixture.policy, "operate", "agent", scope);
     const rechecked = responseTo(page, "GET", permissionURL);
     await refocusHeld(t, page);
     const checked = await rechecked;
     assert.equal(checked.status(), 200);
     const permissions = responseData(await checked.json());
-    assert.equal(permissions.interact, false);
+    assert.equal(permissions.operate, false);
     assert.equal(permissions.administer, false);
     assert.equal(await launch.getAttribute("inert"), "");
     assert.equal(await launch.getAttribute("href"), null);
@@ -3039,7 +3040,7 @@ export function registerSharingCredentialsAndChannelsCases(
     const negative = await refreshPermissions();
     assert.equal(negative.status(), 200);
     const denied = responseData(await negative.json());
-    assert.equal(denied.interact, false);
+    assert.equal(denied.operate, false);
     assert.equal(denied.administer, false);
     await assertQuiet();
     await withholdPermissionSummary(page, fixture, current.namespace.id, current.agent.id);
@@ -3049,7 +3050,7 @@ export function registerSharingCredentialsAndChannelsCases(
     // Switch Namespaces with a real positive answer still on the wire. Neither this abandoned
     // Refresh nor the next ordinary visit may spend another status read on either Agent.
     await page.unroute(permissionsURL);
-    liftRestriction(fixture.policy, current.interact);
+    liftRestriction(fixture.policy, current.operate);
     const held = await holdRequests(t, page, permissionsURL, {
       method: "GET",
       once: true,
@@ -3060,7 +3061,7 @@ export function registerSharingCredentialsAndChannelsCases(
     const upstream = await held.requested;
     assert.ok(upstream);
     assert.equal(upstream.status(), 200);
-    assert.equal(responseData(await upstream.json()).interact, true);
+    assert.equal(responseData(await upstream.json()).operate, true);
     await page
       .getByRole("combobox", { name: "Namespace", exact: true })
       .selectOption(other.namespace.id);
@@ -3167,7 +3168,9 @@ export function registerSharingCredentialsAndChannelsCases(
     assert.equal(denials("openclaw.agents.native_admin.read"), 2);
   });
 
-  // An operator with neither interact nor administer must not trigger an audited browser denial.
+  // Native admin status needs Agent administer, and each refused read is a browser console error
+  // and an audited denial. The permission answer already says the caller lacks it, so the card is
+  // never asked for, on any view of the page.
   test("a viewer without Agent administer never asks for native admin status", async (t) => {
     const auditSink = new InMemoryAuditSink();
     const fixture = await createConsoleAppFixture(t, { auditSink });
@@ -3177,7 +3180,6 @@ export function registerSharingCredentialsAndChannelsCases(
     const viewer = await fixture.createNamespaceMember("administer-viewer", namespace.id, [
       ["read", "namespace"],
       ["read", "agent"],
-      ["operate", "agent"],
     ]);
     const { page } = await newPage(t, fixture);
     const requests = apiRequests(page, fixture.origin);
@@ -3187,10 +3189,7 @@ export function registerSharingCredentialsAndChannelsCases(
     const reads = (path: string) => requests.filter((request) => request.path === path).length;
     const answer = page.waitForResponse((r) => r.url().endsWith(`${agentPath}/permissions`));
     await login(page, fixture, detailUrl(fixture, namespace.id, agent.id), viewer.credentials);
-    const advice = record(record(await (await answer).json()).data);
-    assert.equal(advice.operate, true);
-    assert.equal(advice.interact, false);
-    assert.equal(advice.administer, false);
+    assert.equal(record(record(await (await answer).json()).data).administer, false);
     for (let view = 0; view < 2; view += 1) {
       await page.getByRole("heading", { name: "Viewed Agent" }).waitFor();
       // The card would ask right after the answer lands; let that turn finish first.
@@ -3359,6 +3358,7 @@ export function registerSharingCredentialsAndChannelsCases(
     const writes = () =>
       nonAuthWriteRequests(requests).filter((request) => request.path.includes("/iam/"));
     await principal.fill("carol@example.invalid");
+    await panel.getByRole("checkbox").check();
     await panel.getByRole("button", { name: "Share Agent", exact: true }).click();
     await panel.getByText("not an email address", { exact: false }).waitFor();
     assert.equal(await panel.getByRole("button", { name: "Retry", exact: true }).count(), 0);
@@ -3437,7 +3437,6 @@ export function registerSharingCredentialsAndChannelsCases(
     for (const permissions of [
       [
         { action: "read", resourceKind: "agent" },
-        { action: "interact", resourceKind: "agent" },
         { action: "administer", resourceKind: "agent" },
         { action: "delete", resourceKind: "agent" },
       ],
@@ -3456,6 +3455,7 @@ export function registerSharingCredentialsAndChannelsCases(
     await login(page, fixture, detail);
     const panel = page.getByRole("region", { name: "Share Agent", exact: true });
     await panel.getByLabel("Existing person’s Principal ID").fill(person.principal.id);
+    await panel.getByRole("checkbox").check();
     const share = panel.getByRole("button", { name: "Share Agent", exact: true });
     const broaderDiscoveryRole = supersets[1];
     assert.ok(broaderDiscoveryRole);
@@ -3494,44 +3494,16 @@ export function registerSharingCredentialsAndChannelsCases(
         .sort();
     };
     assert.deepEqual(grantPermissions("namespace"), ["read:namespace"]);
-    assert.deepEqual(grantPermissions("agent"), ["interact:agent", "read:agent"]);
+    assert.deepEqual(grantPermissions("agent"), ["administer:agent", "read:agent"]);
     const session = await fixture.signIn(person.credentials);
-    const agentPath = `/namespaces/${namespace.id}/agents/${agent.id}`;
-    const advice = async () => {
-      const response = await fixture.request("GET", `${agentPath}/permissions`, { session });
-      assert.equal(response.status, 200);
-      return record(response.data);
-    };
-    assert.partialDeepStrictEqual(await advice(), {
-      interact: true,
-      administer: false,
-      operate: false,
-      update: false,
-    });
-    assert.equal((await fixture.request("POST", `${agentPath}/stop`, { session })).status, 403);
-    assert.equal((await fixture.request("DELETE", agentPath, { session })).status, 403);
-
-    // Adding administration must keep the chat grant and avoid the broader Role with delete.
-    const level = panel.getByLabel("Access level");
-    await level.selectOption("administer");
-    await panel.getByRole("checkbox").check();
-    await share.click();
-    const admin = panel.getByText("Open Agent UI · administer", { exact: true });
-    await admin.waitFor();
-    assert.partialDeepStrictEqual(await advice(), {
-      interact: true,
-      administer: true,
-      operate: false,
-      delete: false,
-    });
-
-    // Sharing Chat again cannot downgrade the administrator or duplicate either binding.
-    const writes = nonAuthWriteRequests(requests).length;
-    await level.selectOption("interact");
-    await share.click();
-    await panel.getByText("Agent access is shared.", { exact: false }).waitFor();
-    assert.equal(nonAuthWriteRequests(requests).length, writes);
-    assert.equal(await admin.isVisible(), true);
+    assert.equal(
+      (
+        await fixture.request("DELETE", `/namespaces/${namespace.id}/agents/${agent.id}`, {
+          session,
+        })
+      ).status,
+      403,
+    );
   });
 
   test("Credentials retries denied and interrupted Proxy Source grants without repeating the authentication save", async (t) => {

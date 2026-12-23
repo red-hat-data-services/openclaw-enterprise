@@ -2940,7 +2940,7 @@
   "paths": {
     "/agents/{agentId}/chat": {
       "post": {
-        "description": "Requires interact permission on the requested Agent.",
+        "description": "Requires operate permission on the requested Agent.",
         "operationId": "chatWithAgent",
         "parameters": [
           {
@@ -3301,7 +3301,7 @@
         "summary": "Submit an Agent turn and receive native JSON or SSE",
         "tags": ["Agents"],
         "x-openclaw-permissions": [
-          { "action": "interact", "resourceKind": "agent", "scope": "requested" }
+          { "action": "operate", "resourceKind": "agent", "scope": "requested" }
         ]
       }
     },
@@ -20769,272 +20769,6 @@
         ]
       }
     },
-    "/installation/agent-system-prompt": {
-      "get": {
-        "description": "Requires administer permission on the requested Installation.",
-        "operationId": "getInstallationAgentSystemPrompt",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "example": {
-                    "summary": "Example response",
-                    "value": {
-                      "data": {
-                        "template": "{{#if repository_access}}\nYou have access to these repositories.\n{{repository_access}}\n{{/if}}"
-                      },
-                      "meta": { "requestId": "req_123e4567-e89b-42d3-a456-426614174000" }
-                    }
-                  }
-                },
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "additionalProperties": false,
-                      "properties": { "template": { "type": "string" } },
-                      "required": ["template"],
-                      "type": "object"
-                    },
-                    "meta": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "requestId": {
-                          "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-                          "type": "string"
-                        }
-                      },
-                      "required": ["requestId"],
-                      "type": "object"
-                    }
-                  },
-                  "required": ["data", "meta"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/INVALID_REQUEST" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The request does not match the operation contract."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/UNAUTHENTICATED" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The caller did not provide valid credentials."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/FORBIDDEN" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The caller is not allowed to perform this operation."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/NOT_FOUND" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The requested platform resource was not found."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/INTERNAL_ERROR" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The platform request could not be completed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "example": { "$ref": "#/components/examples/DEPENDENCY_UNAVAILABLE" }
-                },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "A required dependency is unavailable."
-          }
-        },
-        "summary": "Get the effective Agent system prompt template for future deployments",
-        "tags": ["Installation"],
-        "x-openclaw-permissions": [
-          { "action": "administer", "resourceKind": "installation", "scope": "requested" }
-        ]
-      },
-      "put": {
-        "description": "Requires administer permission on the requested Installation.",
-        "operationId": "updateInstallationAgentSystemPrompt",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "examples": {
-                "example": {
-                  "summary": "Example request",
-                  "value": {
-                    "template": "Summarize your findings.\n{{#if repository_access}}\nYou have access to these repositories. Ask before pushing.\n{{repository_access}}\n{{/if}}"
-                  }
-                }
-              },
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "template": {
-                    "anyOf": [{ "type": "string" }, { "type": "null" }],
-                    "description": "Use {{repository_access}} and optional {{#if repository_access}} blocks. An empty string disables the addition. Null restores the built-in template. The limit is 8192 UTF-8 bytes."
-                  }
-                },
-                "required": ["template"],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "example": {
-                    "summary": "Example response",
-                    "value": {
-                      "data": {
-                        "template": "Summarize your findings.\n{{#if repository_access}}\nYou have access to these repositories. Ask before pushing.\n{{repository_access}}\n{{/if}}"
-                      },
-                      "meta": { "requestId": "req_123e4567-e89b-42d3-a456-426614174000" }
-                    }
-                  }
-                },
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "data": {
-                      "additionalProperties": false,
-                      "properties": { "template": { "type": "string" } },
-                      "required": ["template"],
-                      "type": "object"
-                    },
-                    "meta": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "requestId": {
-                          "pattern": "^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
-                          "type": "string"
-                        }
-                      },
-                      "required": ["requestId"],
-                      "type": "object"
-                    }
-                  },
-                  "required": ["data", "meta"],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/INVALID_REQUEST" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The request does not match the operation contract."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/UNAUTHENTICATED" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The caller did not provide valid credentials."
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/FORBIDDEN" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The caller is not allowed to perform this operation."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/NOT_FOUND" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The requested platform resource was not found."
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/PAYLOAD_TOO_LARGE" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The request body exceeds the permitted size."
-          },
-          "415": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "example": { "$ref": "#/components/examples/UNSUPPORTED_MEDIA_TYPE" }
-                },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The request content type is not supported."
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "examples": { "example": { "$ref": "#/components/examples/INTERNAL_ERROR" } },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "The platform request could not be completed."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "examples": {
-                  "example": { "$ref": "#/components/examples/DEPENDENCY_UNAVAILABLE" }
-                },
-                "schema": { "$ref": "#/components/schemas/def-7" }
-              }
-            },
-            "description": "A required dependency is unavailable."
-          }
-        },
-        "summary": "Set the Agent system prompt template for future deployments",
-        "tags": ["Installation"],
-        "x-openclaw-permissions": [
-          { "action": "administer", "resourceKind": "installation", "scope": "requested" }
-        ]
-      }
-    },
     "/installation/audit-capture-policy": {
       "get": {
         "description": "Requires administer permission on the requested Installation.",
@@ -26428,7 +26162,7 @@
                     "type": "string"
                   },
                   "nativeAdmin": {
-                    "description": "Enable Agent browser access with server-derived settings. Requires Configuration update permission, expectedConfigurationGeneration, and an unreferenced Configuration. Chat requires Agent interact; full administration requires Agent administer.",
+                    "description": "Enable Agent browser access with server-derived settings. Requires Configuration update permission, expectedConfigurationGeneration, and an unreferenced Configuration. Chat requires Agent operate; full administration requires Agent administer.",
                     "type": "boolean"
                   },
                   "networkProxy": {
@@ -33857,20 +33591,30 @@
                                           "properties": {
                                             "action": {
                                               "anyOf": [
-                                                { "const": "create", "type": "string" },
-                                                { "const": "read", "type": "string" },
-                                                { "const": "update", "type": "string" },
-                                                { "const": "delete", "type": "string" },
-                                                { "const": "deploy", "type": "string" },
-                                                { "const": "operate", "type": "string" },
-                                                { "const": "interact", "type": "string" },
-                                                { "const": "administer", "type": "string" },
-                                                { "const": "read_logs", "type": "string" },
-                                                { "const": "manage_policy", "type": "string" },
-                                                { "const": "read_audit", "type": "string" },
-                                                { "const": "publish_plugins", "type": "string" },
-                                                { "const": "read_audit_content", "type": "string" },
-                                                { "const": "delete_audit", "type": "string" }
+                                                {
+                                                  "anyOf": [
+                                                    { "const": "create", "type": "string" },
+                                                    { "const": "read", "type": "string" },
+                                                    { "const": "update", "type": "string" },
+                                                    { "const": "delete", "type": "string" },
+                                                    { "const": "deploy", "type": "string" },
+                                                    { "const": "operate", "type": "string" },
+                                                    { "const": "administer", "type": "string" },
+                                                    { "const": "read_logs", "type": "string" },
+                                                    { "const": "manage_policy", "type": "string" },
+                                                    { "const": "read_audit", "type": "string" },
+                                                    {
+                                                      "const": "publish_plugins",
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "const": "read_audit_content",
+                                                      "type": "string"
+                                                    },
+                                                    { "const": "delete_audit", "type": "string" }
+                                                  ]
+                                                },
+                                                { "const": "interact", "type": "string" }
                                               ]
                                             },
                                             "effect": { "const": "deny", "type": "string" },
@@ -43068,7 +42812,7 @@
     },
     "/namespaces/{namespaceId}/agents/{agentId}/native-admin": {
       "get": {
-        "description": "Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
+        "description": "Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
         "operationId": "getAgentNativeAdmin",
         "parameters": [
           {
@@ -43201,7 +42945,7 @@
         "tags": ["Agents"],
         "x-openclaw-permissions": [
           {
-            "action": "interact",
+            "action": "operate",
             "condition": "native_chat",
             "resourceKind": "agent",
             "scope": "requested"
@@ -43217,7 +42961,7 @@
     },
     "/namespaces/{namespaceId}/agents/{agentId}/native-admin/confirm": {
       "post": {
-        "description": "Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
+        "description": "Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
         "operationId": "confirmAgentNativeAdmin",
         "parameters": [
           {
@@ -43420,7 +43164,7 @@
         "tags": ["Agents"],
         "x-openclaw-permissions": [
           {
-            "action": "interact",
+            "action": "operate",
             "condition": "native_chat",
             "resourceKind": "agent",
             "scope": "requested"
@@ -43436,7 +43180,7 @@
     },
     "/namespaces/{namespaceId}/agents/{agentId}/native-admin/launch": {
       "post": {
-        "description": "Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
+        "description": "Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.",
         "operationId": "launchAgentNativeAdmin",
         "parameters": [
           {
@@ -43623,7 +43367,7 @@
         "tags": ["Agents"],
         "x-openclaw-permissions": [
           {
-            "action": "interact",
+            "action": "operate",
             "condition": "native_chat",
             "resourceKind": "agent",
             "scope": "requested"
@@ -43691,7 +43435,6 @@
                         "delete": true,
                         "deploy": true,
                         "deployGrantsSources": true,
-                        "interact": true,
                         "operate": true,
                         "readLogs": true,
                         "sandboxPolicyRead": true,
@@ -43743,10 +43486,6 @@
                         },
                         "deployGrantsSources": {
                           "description": "True when deployment can grant the Agent operate on referenced Credential Sources that the deployer can operate. Otherwise the Agent needs access before deployment. See deploy for the caller’s permission.",
-                          "type": "boolean"
-                        },
-                        "interact": {
-                          "description": "Whether the caller has Agent interact for native and HTTP chat. Credentials, runtime state and later checks still apply. Agent administer separately permits native administration.",
                           "type": "boolean"
                         },
                         "modelDelivery": {
@@ -43821,7 +43560,6 @@
                       "required": [
                         "update",
                         "deploy",
-                        "interact",
                         "operate",
                         "delete",
                         "administer",
@@ -56550,20 +56288,24 @@
                               "properties": {
                                 "action": {
                                   "anyOf": [
-                                    { "const": "create", "type": "string" },
-                                    { "const": "read", "type": "string" },
-                                    { "const": "update", "type": "string" },
-                                    { "const": "delete", "type": "string" },
-                                    { "const": "deploy", "type": "string" },
-                                    { "const": "operate", "type": "string" },
-                                    { "const": "interact", "type": "string" },
-                                    { "const": "administer", "type": "string" },
-                                    { "const": "read_logs", "type": "string" },
-                                    { "const": "manage_policy", "type": "string" },
-                                    { "const": "read_audit", "type": "string" },
-                                    { "const": "publish_plugins", "type": "string" },
-                                    { "const": "read_audit_content", "type": "string" },
-                                    { "const": "delete_audit", "type": "string" }
+                                    {
+                                      "anyOf": [
+                                        { "const": "create", "type": "string" },
+                                        { "const": "read", "type": "string" },
+                                        { "const": "update", "type": "string" },
+                                        { "const": "delete", "type": "string" },
+                                        { "const": "deploy", "type": "string" },
+                                        { "const": "operate", "type": "string" },
+                                        { "const": "administer", "type": "string" },
+                                        { "const": "read_logs", "type": "string" },
+                                        { "const": "manage_policy", "type": "string" },
+                                        { "const": "read_audit", "type": "string" },
+                                        { "const": "publish_plugins", "type": "string" },
+                                        { "const": "read_audit_content", "type": "string" },
+                                        { "const": "delete_audit", "type": "string" }
+                                      ]
+                                    },
+                                    { "const": "interact", "type": "string" }
                                   ]
                                 },
                                 "resourceKind": {
@@ -56729,7 +56471,6 @@
                             { "const": "delete", "type": "string" },
                             { "const": "deploy", "type": "string" },
                             { "const": "operate", "type": "string" },
-                            { "const": "interact", "type": "string" },
                             { "const": "administer", "type": "string" },
                             { "const": "read_logs", "type": "string" },
                             { "const": "manage_policy", "type": "string" },
@@ -56810,20 +56551,24 @@
                             "properties": {
                               "action": {
                                 "anyOf": [
-                                  { "const": "create", "type": "string" },
-                                  { "const": "read", "type": "string" },
-                                  { "const": "update", "type": "string" },
-                                  { "const": "delete", "type": "string" },
-                                  { "const": "deploy", "type": "string" },
-                                  { "const": "operate", "type": "string" },
-                                  { "const": "interact", "type": "string" },
-                                  { "const": "administer", "type": "string" },
-                                  { "const": "read_logs", "type": "string" },
-                                  { "const": "manage_policy", "type": "string" },
-                                  { "const": "read_audit", "type": "string" },
-                                  { "const": "publish_plugins", "type": "string" },
-                                  { "const": "read_audit_content", "type": "string" },
-                                  { "const": "delete_audit", "type": "string" }
+                                  {
+                                    "anyOf": [
+                                      { "const": "create", "type": "string" },
+                                      { "const": "read", "type": "string" },
+                                      { "const": "update", "type": "string" },
+                                      { "const": "delete", "type": "string" },
+                                      { "const": "deploy", "type": "string" },
+                                      { "const": "operate", "type": "string" },
+                                      { "const": "administer", "type": "string" },
+                                      { "const": "read_logs", "type": "string" },
+                                      { "const": "manage_policy", "type": "string" },
+                                      { "const": "read_audit", "type": "string" },
+                                      { "const": "publish_plugins", "type": "string" },
+                                      { "const": "read_audit_content", "type": "string" },
+                                      { "const": "delete_audit", "type": "string" }
+                                    ]
+                                  },
+                                  { "const": "interact", "type": "string" }
                                 ]
                               },
                               "resourceKind": {
@@ -57147,20 +56892,24 @@
                             "properties": {
                               "action": {
                                 "anyOf": [
-                                  { "const": "create", "type": "string" },
-                                  { "const": "read", "type": "string" },
-                                  { "const": "update", "type": "string" },
-                                  { "const": "delete", "type": "string" },
-                                  { "const": "deploy", "type": "string" },
-                                  { "const": "operate", "type": "string" },
-                                  { "const": "interact", "type": "string" },
-                                  { "const": "administer", "type": "string" },
-                                  { "const": "read_logs", "type": "string" },
-                                  { "const": "manage_policy", "type": "string" },
-                                  { "const": "read_audit", "type": "string" },
-                                  { "const": "publish_plugins", "type": "string" },
-                                  { "const": "read_audit_content", "type": "string" },
-                                  { "const": "delete_audit", "type": "string" }
+                                  {
+                                    "anyOf": [
+                                      { "const": "create", "type": "string" },
+                                      { "const": "read", "type": "string" },
+                                      { "const": "update", "type": "string" },
+                                      { "const": "delete", "type": "string" },
+                                      { "const": "deploy", "type": "string" },
+                                      { "const": "operate", "type": "string" },
+                                      { "const": "administer", "type": "string" },
+                                      { "const": "read_logs", "type": "string" },
+                                      { "const": "manage_policy", "type": "string" },
+                                      { "const": "read_audit", "type": "string" },
+                                      { "const": "publish_plugins", "type": "string" },
+                                      { "const": "read_audit_content", "type": "string" },
+                                      { "const": "delete_audit", "type": "string" }
+                                    ]
+                                  },
+                                  { "const": "interact", "type": "string" }
                                 ]
                               },
                               "resourceKind": {
@@ -62642,7 +62391,7 @@
     },
     "/native-admin/return/{agentKey}": {
       "get": {
-        "description": "Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Unknown and inaccessible Agents both return 404. This lookup does not launch or start the Agent.",
+        "description": "Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Unknown and inaccessible Agents both return 404. This lookup does not launch or start the Agent.",
         "operationId": "resolveAgentNativeAdminReturn",
         "parameters": [
           {
@@ -62764,7 +62513,7 @@
         "tags": ["Agents"],
         "x-openclaw-permissions": [
           {
-            "action": "interact",
+            "action": "operate",
             "condition": "native_chat",
             "resourceKind": "agent",
             "scope": "requested"

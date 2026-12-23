@@ -483,7 +483,7 @@ export function createRecoveryFixture(tools: RecoveryTools) {
       candidatePluginDrivers,
       olderDraftRules = false,
       unavailableDraftResolver = false,
-      databaseAnswer = () => ({ rows: [{ id: "ins_test", pending_box: "false" }] }),
+      databaseAnswer = () => ({ rows: [{ id: "ins_test" }] }),
       migrationSecrets = false,
       afterDeploy,
       environment = {},

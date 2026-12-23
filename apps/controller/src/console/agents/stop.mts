@@ -422,7 +422,7 @@ export function createAgentStop(
         submitted = true;
         void stopAgent(dialog, cancel, confirm);
       },
-      { className: "danger progress-label" },
+      { className: "danger" },
     );
     const description = element(
       "p",

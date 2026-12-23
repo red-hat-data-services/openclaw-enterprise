@@ -81,7 +81,7 @@ export function renderNativeAdminAccess(
     };
   },
   path: string,
-  // The caller's latest advisory Agent interact/administer answer; undefined when unknown.
+  // The caller's latest advisory Agent operate/administer answer; undefined when unknown.
   browserAccessAllowed?: () => Promise<boolean | undefined>,
   options?: {
     retryDenied?: boolean;
@@ -384,7 +384,7 @@ export function renderNativeAdminAccess(
     status.textContent = "Checking access…";
     updateControls();
     try {
-      // An unknown answer permits a first read. Retrying a denial needs interact or administer.
+      // An unknown answer permits a first read. Retrying a denial needs operate or administer.
       const allowed = await browserAccessAllowed?.();
       if (!context.isCurrent()) {
         return;
@@ -467,12 +467,13 @@ export function renderNativeAdminAccess(
       }
     },
     ready: load({ retryDenied: options?.retryDenied ?? false }),
-    applyPermissions({ administer, interact }: { administer: boolean; interact: boolean }) {
-      launch.inert = !administer && !interact;
-      const modeChanged =
+    applyPermissions({ administer, operate }: { administer: boolean; operate: boolean }) {
+      launch.inert = !administer && !operate;
+      const modeRevoked =
+        compact &&
         current?.status === "available" &&
-        (current.mode === "admin" ? !administer : administer || !interact);
-      if (modeChanged) {
+        (current.mode === "admin" ? !administer : !operate);
+      if (modeRevoked) {
         hideAccess();
         updateControls();
       }
@@ -480,10 +481,10 @@ export function renderNativeAdminAccess(
       if (!administer) {
         retryModes?.delete("admin");
       }
-      if (administer || !interact) {
+      if (administer || !operate) {
         retryModes?.delete("chat");
       }
-      if (modeChanged && (administer || interact)) {
+      if (modeRevoked && (administer || operate)) {
         refresh();
       }
     },

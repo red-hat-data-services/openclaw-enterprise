@@ -11,10 +11,6 @@ The prepared repository sender is a separate no-Sandbox path outside Credential
 Design 1.0. Its exact-ref and draft-PR features do not belong to Source-backed Git
 and do not require the legacy egress proxy.
 
-## Strands Box on EKS
-
-Use [the managed stock profile](repository-credentials/strands-box.md).
-
 <a id="select-a-github-source-for-an-openshell-agent"></a>
 
 ## Set GitHub App access for an OpenShell Agent
@@ -75,9 +71,7 @@ Client with the key file. **Rotate** replaces the key and keeps the approved URL
 
 1. Open a repository, such as `acme/site`. A Namespace Client shows its own
    Namespace. For a shared Client, add each Namespace that needs access.
-2. Review each Namespace before saving. New grants start at **Write** when
-   permitted. **Write** allows pushes. Choose **Read** to prevent pushes or
-   **No grant** to remove access through this Client.
+2. Choose **Read** or **Write** for each Namespace. **Write** adds push.
    Where permitted, Agents can file or edit issues and open, review, approve
    or merge pull requests. Check the
    [Write limits](../reference/repository-credentials/access-levels.md#writing-issues-and-pull-requests).

@@ -34,7 +34,6 @@ import {
 import {
   githubRepositoryMetadataRequest,
   isGitHubApiReadRequest,
-  isGitHubRepositoryMetadataRequest,
   isGitHubIssueCreationRequest,
   isGitHubRepositoryWriteRequest,
 } from "../../repo/github/access/registry.ts";
@@ -183,9 +182,8 @@ function isValidRepositoryMetadataMatch(
   match: DeploymentRequestMatch,
   requests: readonly CredentialInjectionRule[],
   grants: readonly RepositoryNetworkGrant[] | undefined,
-  authenticated = false,
 ): boolean {
-  // Metadata must name the same repository as an admitted Git discovery route.
+  // Only the reviewed repository binding can authorize anonymous metadata.
   return requests.some(({ host, requestPolicy }) => {
     if (host !== "github.com" || requestPolicy?.method !== "GET") {
       return false;
@@ -194,9 +192,7 @@ function isValidRepositoryMetadataMatch(
     return (
       repository !== undefined &&
       (grants === undefined || grants.some((grant) => grant.repository === repository)) &&
-      (authenticated
-        ? isGitHubRepositoryMetadataRequest(match, repository)
-        : isDeepStrictEqual(match, githubRepositoryMetadataRequest(repository)))
+      isDeepStrictEqual(match, githubRepositoryMetadataRequest(repository))
     );
   });
 }
@@ -295,9 +291,6 @@ export function supportsStockPolicy(
   const repository = repositories[0];
   if (repository) {
     const repoRequests = repository.injectionPolicy?.allowedRequests;
-    const apiGrants = capabilities.repositoryGrants?.filter(
-      ({ apiLimits }) => apiLimits?.default !== "none",
-    );
     if (
       repository.bindingRef !== "repository" ||
       repository.projection.environment !== "GITHUB_TOKEN" ||
@@ -305,15 +298,7 @@ export function supportsStockPolicy(
       usedEnvironments.has(repository.projection.environment) ||
       !repoRequests?.length ||
       !repoRequests.some((m) => m.host === "github.com") ||
-      !repoRequests.every((m) => {
-        const match = injectionRequestMatch(m);
-        return (
-          isAgentHttpMatch(m) &&
-          isValidRepositoryMatch(m) &&
-          (!isGitHubRepositoryMetadataRequest(match) ||
-            isValidRepositoryMetadataMatch(match, repoRequests, apiGrants, true))
-        );
-      })
+      !repoRequests.every((m) => isAgentHttpMatch(m) && isValidRepositoryMatch(m))
     ) {
       return false;
     }
