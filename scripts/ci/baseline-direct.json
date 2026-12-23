@@ -417,8 +417,7 @@
       "TestAgentSandboxPreloadPreservesExplicitManifest": "delivery/verify-artifact",
       "TestAgentSandboxPreloadSelectsNodeImageBeforeImport": "delivery/verify-artifact",
       "TestAgentSandboxRejectsUnknownOrMixedNodePlatforms": "delivery/verify-artifact",
-      "TestDevelopmentChannelEgressOptInAndValidation": "network/enforce-egress",
-      "TestManagedOpenShellTenantSavesTheNamespaceWriteLimitInTheRelease": "installation/upgrade"
+      "TestDevelopmentChannelEgressOptInAndValidation": "network/enforce-egress"
     }
   },
   "internal/occdev/openshell_k3d_test.go": {

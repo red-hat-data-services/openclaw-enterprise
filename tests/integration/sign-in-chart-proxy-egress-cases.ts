@@ -120,7 +120,6 @@ const googleWithNativeAdmin = {
   code: "EXTERNAL_SIGN_IN_NATIVE_ADMIN_UNSUPPORTED",
   env: {
     OCC_AGENT_NATIVE_ADMIN_ENABLED: "true",
-    OCC_AGENT_NATIVE_ADMIN_GIT_COAUTHOR_ENABLED: "false",
     OCC_AGENT_NATIVE_ADMIN_DOMAIN: "agents.oce.example.internal",
   },
 } as const;

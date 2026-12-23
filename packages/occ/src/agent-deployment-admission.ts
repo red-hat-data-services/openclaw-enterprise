@@ -38,6 +38,7 @@ import {
   SOURCE_PROVIDER_PRESET_CONFIG_KEY,
   type Agent,
   type AgentRevision,
+  type AuditEvent,
   type BackendRef,
   type ComputeDriver,
   type Configuration,
@@ -74,7 +75,6 @@ import {
 } from "@openclaw-enterprise/contracts";
 import { asRecord, immutableCopy, isNonEmptyString } from "@openclaw-enterprise/utils";
 import { canonicalProvisioningJson, validExecutionMode } from "./agent-provisioning.ts";
-import { resolveAgentSystemPrompt } from "./agent-system-prompt.ts";
 import {
   admitNetworkProxy,
   type createNetworkProxySourceAuthorization,
@@ -83,7 +83,6 @@ import {
   authorizeFirstDeploymentReceipt,
   requireExpectedPlatformDrivers,
   type AuthorizedAgentDeployment,
-  type DeploymentAudit,
   type FirstDeploymentIntent,
   type NormalizedDeploymentInput,
 } from "./deployment-authorization.ts";
@@ -1421,20 +1420,20 @@ export function createAgentDeploymentAdmission(dependencies: DeploymentAdmission
     principalId: string,
     input: NormalizedDeploymentInput,
     resolveHarness: HarnessResolver,
-    auditEvent?: DeploymentAudit,
+    auditEvent?: (result: Readonly<AuthorizedAgentDeployment>) => AuditEvent,
   ): Promise<Readonly<AuthorizedAgentDeployment>>;
   async function admitAgentDeployment(
     principalId: string,
     input: NormalizedDeploymentInput,
     resolveHarness: HarnessResolver,
-    auditEvent: DeploymentAudit | undefined,
+    auditEvent: ((result: Readonly<AuthorizedAgentDeployment>) => AuditEvent) | undefined,
     first: FirstDeploymentGuard,
   ): Promise<Readonly<AuthorizedAgentDeployment> | Readonly<FirstDeploymentReceipt>>;
   async function admitAgentDeployment(
     principalId: string,
     input: NormalizedDeploymentInput,
     resolveHarness: HarnessResolver,
-    auditEvent?: DeploymentAudit,
+    auditEvent?: (result: Readonly<AuthorizedAgentDeployment>) => AuditEvent,
     first?: FirstDeploymentGuard,
   ): Promise<Readonly<AuthorizedAgentDeployment> | Readonly<FirstDeploymentReceipt>> {
     if (!isNonEmptyString(input.agentId)) {
@@ -1694,7 +1693,7 @@ export function createAgentDeploymentAdmission(dependencies: DeploymentAdmission
     repository: Awaited<ReturnType<typeof prepareGitHubRepository>>;
     hosted: Awaited<ReturnType<typeof dependencies.prepareHostedAccountRequests>>;
     first: FirstDeploymentGuard | undefined;
-    auditEvent: DeploymentAudit | undefined;
+    auditEvent: ((result: Readonly<AuthorizedAgentDeployment>) => AuditEvent) | undefined;
   };
 
   function admitPreparedDeployment({
@@ -2445,19 +2444,8 @@ export function createAgentDeploymentAdmission(dependencies: DeploymentAdmission
           );
         }
       }
-      const systemPrompt = resolveAgentSystemPrompt(
-        await state.installations.getAgentSystemPrompt(),
-        repositorySelection?.grants,
-        admittedRepository?.stagedAdmission?.repositoryAccess,
-      );
-      if (systemPrompt.addition && compute.supportsSystemPrompt !== true) {
-        throw new ConfigurationHarnessError(
-          "The selected Compute Driver cannot deliver the Installation's Agent system prompt. Select a supported Driver or ask the Installation administrator to disable the addition.",
-        );
-      }
       const candidate = prepareComputeRevision(compute, {
         ...revisionDraft,
-        systemPrompt,
         ...(platform && { platform }),
       });
       if (delivery !== undefined) {
@@ -2548,10 +2536,7 @@ export function createAgentDeploymentAdmission(dependencies: DeploymentAdmission
       });
       const result = Object.freeze({ revision, authorization });
       if (auditEvent) {
-        const events = auditEvent(result);
-        for (const event of "kind" in events ? [events] : events) {
-          await state.audit.append(event);
-        }
+        await state.audit.append(auditEvent(result));
       }
       return result;
     };

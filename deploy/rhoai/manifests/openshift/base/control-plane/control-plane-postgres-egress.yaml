@@ -1,6 +1,4 @@
 # OpenShift OVN resolves the operator's primary Service to a Pod endpoint.
-# The chart gives the API and worker unrestricted egress; the initialization
-# Job only gets the database.cidrs snapshot, which a failover makes stale.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,7 +9,10 @@ spec:
     matchLabels:
       app.kubernetes.io/name: openclaw-enterprise
       app.kubernetes.io/instance: oce
-      app.kubernetes.io/component: initialization
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [initialization, api, worker]
   policyTypes: [Egress]
   egress:
     - to:

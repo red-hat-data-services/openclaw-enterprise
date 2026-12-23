@@ -91,7 +91,7 @@ the paths.
 | [Authentication](#authentication) | 37 operations |
 | [Backends](#backends) | 1 operation |
 | [Connections](#connections) | 20 operations |
-| [Installation](#installation) | 28 operations |
+| [Installation](#installation) | 26 operations |
 | [Namespaces](#namespaces) | 15 operations |
 | [Agents](#agents) | 67 operations |
 | [Agent deployments](#agent-deployments) | 4 operations |
@@ -5050,8 +5050,6 @@ Browser consent completion page
 | Operation | Summary |
 | --- | --- |
 | [`GET /installation`](#get-installation) | Get the singleton Installation |
-| [`GET /installation/agent-system-prompt`](#get-installationagentsystemprompt) | Get the effective Agent system prompt template for future deployments |
-| [`PUT /installation/agent-system-prompt`](#put-installationagentsystemprompt) | Set the Agent system prompt template for future deployments |
 | [`GET /installation/audit-capture-policy`](#get-installationauditcapturepolicy) | Get the Installation audit capture policy |
 | [`PUT /installation/audit-capture-policy`](#put-installationauditcapturepolicy) | Set explicit Installation audit capture bounds |
 | [`GET /installation/audit-delivery-health`](#get-installationauditdeliveryhealth) | Get this controller process's audit writer and cleanup health |
@@ -5163,119 +5161,6 @@ Example response
     "createdAt": "2026-10-01T12:00:00.000Z",
     "id": "ins_123e4567-e89b-42d3-a456-426614174000",
     "name": "Engineering"
-  },
-  "meta": {
-    "requestId": "req_123e4567-e89b-42d3-a456-426614174000"
-  }
-}
-```
-
-#### `GET /installation/agent-system-prompt`
-
-<span id="get-installationagentsystemprompt"></span>
-
-Get the effective Agent system prompt template for future deployments
-
-**Operation ID:** `getInstallationAgentSystemPrompt`
-
-**Permissions:** Requires administer permission on the requested Installation.
-
-| Action | Resource | Scope |
-| --- | --- | --- |
-| `administer` | `installation` | `requested` |
-
-##### Responses
-
-| Status | Meaning |
-| --- | --- |
-| `200` | OK |
-| `400` | The request does not match the operation contract. |
-| `401` | The caller did not provide valid credentials. |
-| `403` | The caller is not allowed to perform this operation. |
-| `404` | The requested platform resource was not found. |
-| `500` | The platform request could not be completed. |
-| `503` | A required dependency is unavailable. |
-
-**`200` response body:** `application/json`
-
-| Field | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `data` | `object` | Yes | — |
-| `data.template` | `string` | Yes | — |
-| `meta` | `object` | Yes | — |
-| `meta.requestId` | `string` | Yes | pattern: `^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
-
-Example response
-```json
-{
-  "data": {
-    "template": "{{#if repository_access}}\nYou have access to these repositories.\n{{repository_access}}\n{{/if}}"
-  },
-  "meta": {
-    "requestId": "req_123e4567-e89b-42d3-a456-426614174000"
-  }
-}
-```
-
-#### `PUT /installation/agent-system-prompt`
-
-<span id="put-installationagentsystemprompt"></span>
-
-Set the Agent system prompt template for future deployments
-
-**Operation ID:** `updateInstallationAgentSystemPrompt`
-
-**Permissions:** Requires administer permission on the requested Installation.
-
-| Action | Resource | Scope |
-| --- | --- | --- |
-| `administer` | `installation` | `requested` |
-
-##### Request body
-
-**Required:** Yes
-
-**Content type:** `application/json`
-
-| Field | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `template` | `string or null` | Yes | Use {{repository_access}} and optional {{#if repository_access}} blocks. An empty string disables the addition. Null restores the built-in template. The limit is 8192 UTF-8 bytes. |
-
-Example request
-```json
-{
-  "template": "Summarize your findings.\n{{#if repository_access}}\nYou have access to these repositories. Ask before pushing.\n{{repository_access}}\n{{/if}}"
-}
-```
-
-##### Responses
-
-| Status | Meaning |
-| --- | --- |
-| `200` | OK |
-| `400` | The request does not match the operation contract. |
-| `401` | The caller did not provide valid credentials. |
-| `403` | The caller is not allowed to perform this operation. |
-| `404` | The requested platform resource was not found. |
-| `413` | The request body exceeds the permitted size. |
-| `415` | The request content type is not supported. |
-| `500` | The platform request could not be completed. |
-| `503` | A required dependency is unavailable. |
-
-**`200` response body:** `application/json`
-
-| Field | Type | Required | Constraints |
-| --- | --- | --- | --- |
-| `data` | `object` | Yes | — |
-| `data.template` | `string` | Yes | — |
-| `meta` | `object` | Yes | — |
-| `meta.requestId` | `string` | Yes | pattern: `^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
-
-Example response
-```json
-{
-  "data": {
-    "template": "Summarize your findings.\n{{#if repository_access}}\nYou have access to these repositories. Ask before pushing.\n{{repository_access}}\n{{/if}}"
   },
   "meta": {
     "requestId": "req_123e4567-e89b-42d3-a456-426614174000"
@@ -8663,11 +8548,11 @@ Submit an Agent turn and receive native JSON or SSE
 
 **Operation ID:** `chatWithAgent`
 
-**Permissions:** Requires interact permission on the requested Agent.
+**Permissions:** Requires operate permission on the requested Agent.
 
 | Action | Resource | Scope |
 | --- | --- | --- |
-| `interact` | `agent` | `requested` |
+| `operate` | `agent` | `requested` |
 
 ##### Parameters
 
@@ -8887,7 +8772,7 @@ Create a Namespace-owned Agent
 | `initialWorkspaceFiles.USER.md` | `string` | No | max length: 16384; pattern: `^[^\u0000]*$` |
 | `modelProviderId` | `string` | No | pattern: `^mpr_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
 | `name` | `string` | Yes | min length: 1; max length: 200; pattern: `^(?!\s)(?!.*\s$)[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$` |
-| `nativeAdmin` | `boolean` | No | Enable Agent browser access with server-derived settings. Requires Configuration update permission, expectedConfigurationGeneration, and an unreferenced Configuration. Chat requires Agent interact; full administration requires Agent administer. |
+| `nativeAdmin` | `boolean` | No | Enable Agent browser access with server-derived settings. Requires Configuration update permission, expectedConfigurationGeneration, and an unreferenced Configuration. Chat requires Agent operate; full administration requires Agent administer. |
 | `networkProxy` | `object` | No | — |
 | `networkProxy.credentialSourceId` | `string` | No | pattern: `^cs_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
 | `networkProxy.url` | `string` | Yes | min length: 1; max length: 2048; HTTP or HTTPS upstream endpoint for Gateway channel traffic only. Do not include credentials. |
@@ -12496,11 +12381,11 @@ Resolve native admin UI launch availability for one Agent
 
 **Operation ID:** `getAgentNativeAdmin`
 
-**Permissions:** Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
+**Permissions:** Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
 
 | Action | Resource | Scope |
 | --- | --- | --- |
-| `interact` | `agent` | `requested` (chat access) |
+| `operate` | `agent` | `requested` (chat access) |
 | `administer` | `agent` | `requested` (full native administration, instead of `operate`) |
 
 ##### Parameters
@@ -12556,11 +12441,11 @@ Confirm a native Agent browser challenge
 
 **Operation ID:** `confirmAgentNativeAdmin`
 
-**Permissions:** Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
+**Permissions:** Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
 
 | Action | Resource | Scope |
 | --- | --- | --- |
-| `interact` | `agent` | `requested` (chat access) |
+| `operate` | `agent` | `requested` (chat access) |
 | `administer` | `agent` | `requested` (full native administration, instead of `operate`) |
 
 ##### Parameters
@@ -12640,11 +12525,11 @@ Create a browser-bound native Agent launch
 
 **Operation ID:** `launchAgentNativeAdmin`
 
-**Permissions:** Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
+**Permissions:** Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Service API keys cannot launch or inspect native admin UI access.
 
 | Action | Resource | Scope |
 | --- | --- | --- |
-| `interact` | `agent` | `requested` (chat access) |
+| `operate` | `agent` | `requested` (chat access) |
 | `administer` | `agent` | `requested` (full native administration, instead of `operate`) |
 
 ##### Parameters
@@ -12757,7 +12642,6 @@ Report advisory primary IAM permissions on a readable Agent, not authorization f
 | `data.delete` | `boolean` | Yes | Whether the selected IAM Driver allows Agent delete now. Advisory only: other required permissions, lifecycle state, or a later authorization decision can still prevent the operation. |
 | `data.deploy` | `boolean` | Yes | Whether the selected IAM Driver allows Agent deploy now. Advisory only: other required permissions, lifecycle state, or a later authorization decision can still prevent the operation. |
 | `data.deployGrantsSources` | `boolean` | Yes | True when deployment can grant the Agent operate on referenced Credential Sources that the deployer can operate. Otherwise the Agent needs access before deployment. See deploy for the caller’s permission. |
-| `data.interact` | `boolean` | Yes | Whether the caller has Agent interact for native and HTTP chat. Credentials, runtime state and later checks still apply. Agent administer separately permits native administration. |
 | `data.modelDelivery` | `object` | No | Current model delivery options for callers who can update or deploy this Agent. Each Source operation and deployment still requires authorization. |
 | `data.modelDelivery.dedicatedModelDelivery` | `"direct" or "interceptor" or "proxy"` | No | — |
 | `data.modelDelivery.deviceAuthorization` | `true` | No | — |
@@ -12788,7 +12672,6 @@ Example response
     "delete": true,
     "deploy": true,
     "deployGrantsSources": true,
-    "interact": true,
     "operate": true,
     "readLogs": true,
     "sandboxPolicyRead": true,
@@ -14842,11 +14725,11 @@ Resolve an authorized Agent from a copied native chat link
 
 **Operation ID:** `resolveAgentNativeAdminReturn`
 
-**Permissions:** Requires a human session with interact or administer permission on the exact Agent. Interact grants chat access. Administer grants full native administration. Unknown and inaccessible Agents both return 404. This lookup does not launch or start the Agent.
+**Permissions:** Requires a human session with operate or administer permission on the exact Agent. Operate grants chat access; administer grants full native administration. Unknown and inaccessible Agents both return 404. This lookup does not launch or start the Agent.
 
 | Action | Resource | Scope |
 | --- | --- | --- |
-| `interact` | `agent` | `requested` (chat access) |
+| `operate` | `agent` | `requested` (chat access) |
 | `administer` | `agent` | `requested` (full native administration, instead of `operate`) |
 
 ##### Parameters
@@ -17033,7 +16916,7 @@ List Namespace IAM Roles, optionally filtered by ID
 | `data[].name` | `string` | No | min length: 1; max length: 200; pattern: `^(?!\s)(?!.*\s$)[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$` |
 | `data[].namespaceId` | `string` | Yes | pattern: `^ns_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
 | `data[].permissions` | `array<object>` | Yes | min items: 1; max items: 64 |
-| `data[].permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "interact" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
+| `data[].permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
 | `data[].permissions[].resourceKind` | `"installation" or "namespace" or "configuration" or "preset" or "service_account" or "agent" or "agent_revision" or "credential_source" or "sandbox_policy"` | Yes | — |
 | `meta` | `object` | Yes | — |
 | `meta.requestId` | `string` | Yes | pattern: `^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
@@ -17101,7 +16984,7 @@ Create an immutable Namespace IAM Role
 | --- | --- | --- | --- |
 | `name` | `string` | No | min length: 1; max length: 200; pattern: `^(?!\s)(?!.*\s$)[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$` |
 | `permissions` | `array<object>` | Yes | min items: 1; max items: 64 |
-| `permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "interact" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
+| `permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
 | `permissions[].resourceKind` | `"namespace" or "agent" or "agent_revision" or "configuration" or "credential_source" or "sandbox_policy" or "preset" or "service_account"` | Yes | — |
 
 Example request
@@ -17141,7 +17024,7 @@ Example request
 | `data.name` | `string` | No | min length: 1; max length: 200; pattern: `^(?!\s)(?!.*\s$)[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$` |
 | `data.namespaceId` | `string` | Yes | pattern: `^ns_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
 | `data.permissions` | `array<object>` | Yes | min items: 1; max items: 64 |
-| `data.permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "interact" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
+| `data.permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
 | `data.permissions[].resourceKind` | `"installation" or "namespace" or "configuration" or "preset" or "service_account" or "agent" or "agent_revision" or "credential_source" or "sandbox_policy"` | Yes | — |
 | `meta` | `object` | Yes | — |
 | `meta.requestId` | `string` | Yes | pattern: `^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
@@ -17244,7 +17127,7 @@ Get an exact Namespace IAM Role
 | `data.name` | `string` | No | min length: 1; max length: 200; pattern: `^(?!\s)(?!.*\s$)[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$` |
 | `data.namespaceId` | `string` | Yes | pattern: `^ns_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |
 | `data.permissions` | `array<object>` | Yes | min items: 1; max items: 64 |
-| `data.permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "interact" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
+| `data.permissions[].action` | `"create" or "read" or "update" or "delete" or "deploy" or "operate" or "administer" or "read_logs" or "manage_policy" or "read_audit" or "publish_plugins" or "read_audit_content" or "delete_audit"` | Yes | — |
 | `data.permissions[].resourceKind` | `"installation" or "namespace" or "configuration" or "preset" or "service_account" or "agent" or "agent_revision" or "credential_source" or "sandbox_policy"` | Yes | — |
 | `meta` | `object` | Yes | — |
 | `meta.requestId` | `string` | Yes | pattern: `^req_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$` |

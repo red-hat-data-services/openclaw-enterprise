@@ -1,4 +1,3 @@
-import { metadataPaths, metadataAllowed, metadataDenied } from "../fixtures/github-metadata.ts";
 import { StrandsBoxSandboxDriver } from "../../apps/controller/src/drivers/sandbox/strands-box/driver.ts";
 import { managedBoxSelection, selection as boxSelection } from "../fixtures/strands-box.ts";
 import { openShellAdmissionSandbox } from "../integration/sandbox-driver-installation-fixture.ts";
@@ -4065,16 +4064,6 @@ test("OpenShell repository narrowing and re-check keep retained Write revisions 
   }
 });
 
-function authenticatedMetadata(repository: string) {
-  return metadataPaths(repository).map((path) => ({
-    binary: ANY_EXECUTABLE,
-    host: "api.github.com",
-    ports: [{ from: 443, to: 443 }],
-    requestPolicy: { type: "http", method: "GET", path },
-    presentation: { header: "authorization" },
-  }));
-}
-
 function repositoryDefaults(publicReads: boolean) {
   return {
     baseline: {
@@ -5456,9 +5445,9 @@ test("OpenShell GitHub App Source admission requires exact repository sets and n
     ceiling,
   });
   assert.ok(admittedSuperset);
-  assert.deepEqual(
-    admittedSuperset.credentialRequests.filter(({ host }) => host === "api.github.com"),
-    authenticatedMetadata("fixture/second"),
+  assert.equal(
+    admittedSuperset.credentialRequests.some(({ host }) => host === "api.github.com"),
+    false,
   );
   assert.deepEqual(
     restrictRepositoryPullRequestCreation(
@@ -7950,9 +7939,9 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
   });
   assert.ok(withoutActions);
   assert.equal(withoutActions.deploymentNetworkGrants, undefined);
-  assert.deepEqual(
-    withoutActions.credentialRequests.filter(({ host }) => host === "api.github.com"),
-    authenticatedMetadata("acme/app"),
+  assert.equal(
+    withoutActions.credentialRequests.some(({ host }) => host === "api.github.com"),
+    false,
   );
 
   // With actions: read, all 2 hosts are admitted by default (without sandboxNetworkPolicyCeiling).
@@ -7978,9 +7967,8 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
   const actionsApiRequests = withActions.credentialRequests.filter(
     ({ host }) => host === "api.github.com",
   );
-  assert.deepEqual(actionsApiRequests.slice(0, 27), authenticatedMetadata("acme/app"));
   assert.deepEqual(
-    actionsApiRequests.slice(27).map(({ binary, requestPolicy }) => ({ binary, requestPolicy })),
+    actionsApiRequests.map(({ binary, requestPolicy }) => ({ binary, requestPolicy })),
     ["runs", "jobs", "artifacts"].map((resource) => ({
       binary: "/usr/local/bin/gh",
       requestPolicy: {
@@ -8039,12 +8027,7 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
       selected.some(
         ({ repository, apiLimits }) => repository === "acme/app" && apiLimits?.default !== "none",
       )
-        ? [
-            ...metadataPaths("acme/app"),
-            ...["runs", "jobs", "artifacts"].map(
-              (resource) => `/repos/acme/app/actions/${resource}/**`,
-            ),
-          ]
+        ? ["runs", "jobs", "artifacts"].map((resource) => `/repos/acme/app/actions/${resource}/**`)
         : [],
       "only the same verified repository permitted by Namespace and Agent receives API credentials",
     );
@@ -8197,10 +8180,7 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
       });
       assert.ok(optOut);
       assert.equal(optOut.deploymentNetworkGrants, undefined);
-      assert.deepEqual(
-        optOut.credentialRequests.filter(({ host }) => host === "api.github.com"),
-        authenticatedMetadata("acme/app"),
-      );
+      assert.ok(optOut.credentialRequests.every(({ host }) => host === "github.com"));
       assert.deepEqual(
         optOut.publicRepositoryMetadataRequests,
         admitted.publicRepositoryMetadataRequests,
@@ -8231,7 +8211,7 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
         assert.equal(current.deploymentNetworkGrants?.length ?? 0, count);
         assert.equal(
           current.credentialRequests.filter(({ host }) => host === "api.github.com").length,
-          count === 0 ? 0 : 30,
+          count === 0 ? 0 : 3,
         );
       }
     },
@@ -8248,9 +8228,9 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
   });
   assert.ok(optedOut);
   assert.equal(optedOut.deploymentNetworkGrants, undefined);
-  assert.deepEqual(
-    optedOut.credentialRequests.filter(({ host }) => host === "api.github.com"),
-    authenticatedMetadata("acme/app"),
+  assert.equal(
+    optedOut.credentialRequests.some(({ host }) => host === "api.github.com"),
+    false,
   );
 
   // Saved-revision recovery (enforceAdmissionOptOut: false) preserves frozen download hosts while
@@ -8278,9 +8258,9 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
   });
   assert.ok(revokedActionsRecovery);
   assert.equal(revokedActionsRecovery.deploymentNetworkGrants, undefined);
-  assert.deepEqual(
-    revokedActionsRecovery.credentialRequests.filter(({ host }) => host === "api.github.com"),
-    authenticatedMetadata("acme/app"),
+  assert.equal(
+    revokedActionsRecovery.credentialRequests.some(({ host }) => host === "api.github.com"),
+    false,
   );
 
   // OpenShell compiles all 2 hosts into ONE grouped oce-staged-http-* rule (GET-only + HEAD deny, omitted tls, no credential_binding).
@@ -8295,6 +8275,7 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
     networkAccessPolicy: {
       allowed: [
         request,
+        ...withActions.publicRepositoryMetadataRequests,
         ...withActions.credentialRequests.map(injectionRequestMatch),
         ...sandboxDeploymentNetworkRequests(withActions.deploymentNetworkGrants!),
       ],
@@ -8342,7 +8323,7 @@ test("OpenShell admits GitHub Actions downloads by default for actions:read, gro
     false,
   );
   const compiled = compileOpenShellCredentialPolicy(deployment, snapshot.defaults, false);
-  assert.equal(compiled.publicRoutes.length, 2);
+  assert.equal(compiled.publicRoutes.length, 3);
 
   const deployedPolicies = openShellRepositoryDeploymentPolicy(
     repoRevision,
@@ -8748,10 +8729,7 @@ test("GitHub commit checks and statuses read ACLs admit GET-only routes on OpenS
         requestPolicy?.type === "http" ? requestPolicy.method : "",
         requestPolicy?.path,
       ]),
-      [
-        ...(scenario.namespaceApiLimits?.default === "none" ? [] : metadataPaths("acme/app")),
-        ...scenario.expectedPaths,
-      ].map((path) => [ANY_EXECUTABLE, "GET", path]),
+      scenario.expectedPaths.map((path) => [ANY_EXECUTABLE, "GET", path]),
       scenario.name,
     );
     assert.deepEqual(boxApi, osApi, scenario.name);
@@ -8813,6 +8791,7 @@ test("GitHub commit checks and statuses read ACLs admit GET-only routes on OpenS
           requestPolicy: { type: "http", method: "POST", path: "/v1/responses" },
         },
         ...admitted.credentialRequests.map(injectionRequestMatch),
+        ...admitted.publicRepositoryMetadataRequests,
       ],
     },
     bindings: [
@@ -9088,7 +9067,6 @@ test("OpenShell renders Write as issue and pull request write subtrees beside th
   for (const sandbox of [openShellSandbox, strandsSandbox]) {
     const caller = ANY_EXECUTABLE;
     assert.deepEqual(apiRoutes(admit(uniform, sandbox)), [
-      ...routes(caller, "GET", metadataPaths("acme/app")),
       `${caller} POST /repos/acme/app/pulls`,
       ...writes(caller, "pulls"),
       `${caller} POST /repos/acme/app/issues`,
@@ -9097,19 +9075,16 @@ test("OpenShell renders Write as issue and pull request write subtrees beside th
     ]);
     // A Read repository on the token withholds both subtrees; pull request creation stays.
     assert.deepEqual(apiRoutes(admit(mixed, sandbox)), [
-      ...routes(caller, "GET", metadataPaths("acme/app", "acme/docs")),
       `${caller} POST /repos/acme/app/pulls`,
       ...reads(caller, ["1001", "1002"], ["acme/app", "acme/docs"]),
     ]);
     // Issue routes also change pull requests: without pull request creation, issue creation only.
     assert.deepEqual(apiRoutes(admit(uniform, sandbox, issuesOnly)), [
-      ...routes(caller, "GET", metadataPaths("acme/app")),
       `${caller} POST /repos/acme/app/issues`,
       ...reads(caller, ["1001"], ["acme/app"]),
     ]);
-    // Metadata alone does not grant a write subtree beside pull request creation.
+    // A configured registry admits no reads, so no subtree beside pull request creation.
     assert.deepEqual(apiRoutes(admit(uniform, sandbox, pullsOnly, configured)), [
-      ...routes(caller, "GET", metadataPaths("acme/app")),
       `${caller} POST /repos/acme/app/pulls`,
     ]);
   }
@@ -9131,7 +9106,11 @@ test("OpenShell renders Write as issue and pull request write subtrees beside th
       },
       proxyDriverId: openShellSandbox.id,
       networkAccessPolicy: {
-        allowed: [modelRequest, ...repositoryRequests.map(injectionRequestMatch)],
+        allowed: [
+          modelRequest,
+          ...repositoryRequests.map(injectionRequestMatch),
+          ...admit(grants, openShellSandbox).publicRepositoryMetadataRequests,
+        ],
       },
       bindings: [
         {
@@ -9234,22 +9213,6 @@ test("OpenShell renders Write as issue and pull request write subtrees beside th
 
   // The exact creation route and its write subtree both yield the creation rule; it renders once.
   const uniformRequests = [...admit(uniform, openShellSandbox).credentialRequests];
-  const metadataOnly = uniformRequests.filter(
-    ({ host, requestPolicy }) =>
-      host === "github.com" || metadataPaths("acme/app").includes(requestPolicy?.path ?? ""),
-  );
-  expectCases(render(uniform, metadataOnly).endpoints, metadataAllowed, metadataDenied);
-  // A revision with only the original authenticated GET must not acquire new reads.
-  expectCases(
-    render(
-      uniform,
-      metadataOnly.filter(
-        (r) => r.host === "github.com" || r.requestPolicy?.path === "/repos/acme/app",
-      ),
-    ).endpoints,
-    metadataAllowed.slice(0, 1),
-    metadataAllowed.slice(1),
-  );
   const uniformRendered = render(uniform, uniformRequests);
   expectCases(uniformRendered.endpoints, UNIFORM_WRITE_ADMITTED, UNIFORM_WRITE_REFUSED);
   const pullsExact = uniformRendered.narrowed.find(

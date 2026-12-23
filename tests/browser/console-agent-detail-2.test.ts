@@ -254,10 +254,7 @@ test("Agent detail opens native admin UI only after real API access checks pass"
     namespaceId: namespace.id,
     resourceId: agent.id,
   });
-  restrict(fixture.policy, "interact", "agent", {
-    namespaceId: namespace.id,
-    resourceId: agent.id,
-  });
+  restrict(fixture.policy, "operate", "agent", { namespaceId: namespace.id, resourceId: agent.id });
   await page.reload();
   await page.getByRole("heading", { name: "Native admin Agent" }).waitFor();
   await expectNativeAdminHidden(page);
@@ -410,7 +407,7 @@ test("a compact Agent view rechecks chat when administer is revoked", async (t) 
     ["read", "namespace"],
     ["read", "agent"],
     ["read", "agent_revision"],
-    ["interact", "agent"],
+    ["operate", "agent"],
     ["administer", "agent"],
   ]);
   const { page } = await newPage(t, fixture, browserOptions);
@@ -701,22 +698,22 @@ test("Agent sharing grants existing people exact discovery and native access, th
   // A familiar display name must never substitute for the required exact permission set.
   const misleadingRole = await fixture.request("POST", `${policyPath}/roles`, {
     body: {
-      name: "Agent chat",
-      permissions: [{ action: "administer", resourceKind: "agent" }],
+      name: "Agent native administration",
+      permissions: [{ action: "delete", resourceKind: "agent" }],
     },
   });
   const misleadingRoleData = fixtureResponse(
     misleadingRole,
     201,
     IAMRoleResponse,
-    "Create misleading chat Role",
+    "Create misleading native administration Role",
   ).data;
   const { page, artifacts } = await newPage(t, fixture, browserOptions);
   const detail = detailUrl(fixture, namespace.id, agent.id, active.revision.id, "access");
   await login(page, fixture, detail);
   const panel = page.getByRole("region", { name: "Share Agent", exact: true });
   const principal = panel.getByLabel("Existing person’s Principal ID");
-  const level = panel.getByRole("combobox", { name: "Access level" });
+  const acknowledgment = panel.getByRole("checkbox");
   const share = panel.getByRole("button", { name: "Share Agent", exact: true });
   const shared = panel.getByText("Agent access is shared.", { exact: false });
   const bindingPath = `${policyPath}/access-bindings`;
@@ -729,15 +726,14 @@ test("Agent sharing grants existing people exact discovery and native access, th
       (response) => response.url() === bindingUrl && response.request().method() === "POST",
     );
   async function submitShare() {
-    await level.focus();
+    await acknowledgment.check();
+    await acknowledgment.focus();
     await page.keyboard.press("Tab");
-    assert.equal(await hasFocus(share), true, "Tab from the access level reaches Share Agent");
+    assert.equal(await hasFocus(share), true, "Tab from the acknowledgment reaches Share Agent");
     await page.keyboard.press("Enter");
   }
 
   await principal.fill(person.principal.id);
-  assert.equal(await level.inputValue(), "interact");
-  assert.equal(await panel.getByRole("checkbox").count(), 0);
   // Hold the binding before send so Chromium uses its own hostname resolution and CA trust.
   const heldBinding = await holdRequests(t, page, bindingUrl, { once: true, method: "POST" });
   await submitShare();
@@ -842,15 +838,14 @@ test("Agent sharing grants existing people exact discovery and native access, th
       session,
     })
   ).data;
-  assertRecord(recipientAccess, "Recipient browser access");
+  assertRecord(recipientAccess, "Recipient native admin access");
   assert.equal(recipientAccess.status, "available");
-  assert.equal(recipientAccess.mode, "chat");
 
   const recipient = (await newPage(t, fixture, browserOptions)).page;
   const recipientRequests = apiRequests(recipient, fixture.origin);
   await login(recipient, fixture, detail, person.credentials);
   // Agent sharing grants native access independently of version read.
-  await recipient.getByText("Chat access", { exact: true }).waitFor();
+  await recipient.getByText("Operator access", { exact: true }).waitFor();
   await recipient.getByRole("tab", { name: "Workspace files", selected: true }).waitFor();
   assert.equal(await recipient.getByRole("tab", { name: "Configuration", exact: true }).count(), 0);
   // The policy reads are denied, so the sharing card is hidden instead of showing an error.
@@ -861,7 +856,7 @@ test("Agent sharing grants existing people exact discovery and native access, th
       .count(),
     0,
   );
-  await recipient.getByRole("link", { name: "Open chat" }).waitFor();
+  await recipient.getByRole("link", { name: "Open Agent UI" }).waitFor();
   // A non-administrator never reads sharing policy: each denial would be audited.
   assert.equal(
     await recipient.getByRole("region", { name: "Share Agent", exact: true }).count(),
@@ -922,8 +917,6 @@ test("Agent sharing grants existing people exact discovery and native access, th
     "Refreshed Agent permissions must match the Controller contract",
   );
   assert.equal(adviceBody.data.operate, true);
-  assert.equal(adviceBody.data.interact, true);
-  assert.equal(adviceBody.data.administer, false);
   await recipient.getByRole("tab", { name: "Workspace files", selected: true }).waitFor();
   assert.equal(await recipient.getByRole("tab", { name: "Configuration", exact: true }).count(), 0);
   await recipient.getByRole("button", { name: "Stop Agent", exact: true }).click();
@@ -972,13 +965,16 @@ test("Agent sharing grants existing people exact discovery and native access, th
     (await fixture.request("GET", `/namespaces/${namespace.id}/agents`, { session })).data,
     [],
   );
-  // The independent operate grant cannot expose browser status after chat removal.
-  const deniedChat = await fixture.request(
+  // Removing the sharing grant does not remove the independent operate grant.
+  // It still authorizes the browser status read. For this operate-only caller,
+  // a stopped Agent has no launch target or access mode.
+  const retainedChat = await fixture.request(
     "GET",
     `/namespaces/${namespace.id}/agents/${agent.id}/native-admin`,
     { session },
   );
-  assert.equal(deniedChat.status, 403);
+  assert.equal(retainedChat.status, 200);
+  assert.deepEqual(retainedChat.data, { status: "stopped" });
 
   // A Controller refusal still takes focus and blocks further sharing until policy is refreshed.
   await principal.fill("prn_00000000-0000-4000-8000-000000000000");

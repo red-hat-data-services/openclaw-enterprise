@@ -77,7 +77,6 @@ export const platformReadMethods = deepFreeze({
     "findInstallation",
     "getInstallation",
     "getBootstrapActor",
-    "getAgentSystemPrompt",
     "getSandboxNetworkPolicyCeiling",
   ],
   modelProviders: ["findModelProvider", "listModelProviders"],

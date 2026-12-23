@@ -12,7 +12,6 @@ import { GENERIC_DENIAL, type RequestOptions, requestFailure } from "../api-clie
 import { resourceActionIcon } from "../resource-actions.mjs";
 import {
   button,
-  collectionSearch,
   element,
   mayReturnFocus,
   setText,
@@ -254,20 +253,14 @@ export function renderAgentList(context: AgentListContext) {
   const { view } = context;
   // Row actions replace an Agent with the API's response, so the table shows its new state.
   const items = [...context.items];
-  const {
-    search,
-    field: searchField,
-    clear,
-  } = collectionSearch(
-    {
-      "aria-label": "Search Agents",
-      "aria-description":
-        "Down Arrow to browse results. Enter opens a single match. Escape clears search.",
-      "data-refocus-key": "agent-search",
-      placeholder: "Search Agents by name or ID",
-    },
-    resourceActionIcon("remove"),
-  );
+  const search = element("input", {
+    type: "search",
+    "aria-label": "Search Agents",
+    "aria-description":
+      "Down Arrow to browse results. Enter opens a single match. Escape clears search.",
+    "data-refocus-key": "agent-search",
+    placeholder: "Search Agents by name or ID",
+  });
   const savedSearch = context.drafts.get("agent-search");
   search.value = typeof savedSearch === "string" ? savedSearch : "";
   context.drafts.track("agent-search", () => search.value || undefined);
@@ -381,11 +374,7 @@ export function renderAgentList(context: AgentListContext) {
         summary = "Create Agents after setup finishes.";
       }
       namespaceNote.replaceChildren(
-        element(
-          "span",
-          { className: "agent-namespace-icon", "aria-hidden": "true" },
-          provisioning ? element("span", { className: "progress-spinner" }) : null,
-        ),
+        element("span", { className: "agent-namespace-icon", "aria-hidden": "true" }),
         element(
           "span",
           {},
@@ -443,7 +432,7 @@ export function renderAgentList(context: AgentListContext) {
     element(
       "div",
       { className: "collection-toolbar agent-list-toolbar" },
-      searchField,
+      search,
       hints,
       nameHints,
       create,
@@ -932,7 +921,7 @@ export function renderAgentList(context: AgentListContext) {
         pending = false;
         dialog.close();
       },
-      { className: "danger progress-label" },
+      { className: "danger" },
     );
     // A refusal that arrives while the dialog is open disables confirmation, as on Agent
     // detail. A late answer cannot recall a request already sent.
@@ -1229,11 +1218,7 @@ export function renderAgentList(context: AgentListContext) {
           item.status === "deleting"
             ? element(
                 "span",
-                {
-                  className: "badge progress-label",
-                  "data-tone": "warning",
-                  id: `agent-row-badge-${item.id}`,
-                },
+                { className: "badge", "data-tone": "warning", id: `agent-row-badge-${item.id}` },
                 "Deleting",
               )
             : null,
@@ -1336,7 +1321,8 @@ export function renderAgentList(context: AgentListContext) {
     }
     if (event.key === "Escape" && search.value) {
       event.preventDefault();
-      clear();
+      search.value = "";
+      render();
       return;
     }
     const first = rowControls.values().next().value?.name;

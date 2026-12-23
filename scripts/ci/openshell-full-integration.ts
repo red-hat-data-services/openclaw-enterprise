@@ -76,10 +76,7 @@ export function projectFullIntegrationOpenShell(manifest: {
     throw new Error("Full Integration requires two disjoint, nonempty OpenShell lanes.");
   }
   // Local runs can share a cluster. Hosted runs give each Harness its own runner.
-  if (Object.hasOwn(manifest.lanes, privateLane)) {
-    if (!hasFiles(privateModels) || privateModels.files.length !== privateLanes.length) {
-      throw new Error("Full Integration requires exactly one file per private model job.");
-    }
+  if (hasFiles(privateModels)) {
     const { files, ...settings } = privateModels;
     for (const name of privateLanes) {
       const selected = files.filter(

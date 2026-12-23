@@ -7,11 +7,5 @@
     "accentHover": "#19439F",
     "accentSubtle": "#2457C514",
     "onAccent": "#FFFFFF"
-  },
-  "darkColors": {
-    "accent": "#9BC9FF",
-    "accentHover": "#BBD9FF",
-    "accentSubtle": "#9BC9FF24",
-    "onAccent": "#12233C"
   }
 }

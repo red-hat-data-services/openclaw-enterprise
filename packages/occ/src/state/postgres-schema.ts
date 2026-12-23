@@ -69,7 +69,6 @@ export const installation = occSchema.table(
   {
     id: text("id").primaryKey(),
     githubPolicyVersion: uuid("github_policy_version").notNull().defaultRandom(),
-    agentInteractPending: boolean("agent_interact_pending").notNull().default(false),
     name: collatedText("name").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   },
@@ -857,17 +856,7 @@ export const agentRevisions = occSchema.table(
             - 'configuration_id' - 'configuration_kind' - 'configuration_generation'
             - 'draft_spec' - 'harness' - 'compute' - 'sandbox_driver_id' - 'sandbox_policy'
             - 'secret_bindings' - 'gateway_token_service_instance_id' - 'harness_auth' - 'credential_sources' - 'plugins'
-            - 'plugin_approvers' - 'repository_credentials' - 'credential_deployment' - 'system_prompt') = '{}'::jsonb
-          AND (
-            NOT (${table.admittedSpec} ? 'system_prompt')
-            OR (
-              jsonb_typeof(${table.admittedSpec}->'system_prompt') = 'object'
-              AND (${table.admittedSpec}->'system_prompt') ? 'addition'
-              AND (${table.admittedSpec}->'system_prompt') - 'addition' = '{}'::jsonb
-              AND jsonb_typeof(${table.admittedSpec} #> '{system_prompt,addition}') = 'string'
-              AND octet_length(${table.admittedSpec} #>> '{system_prompt,addition}') <= 16384
-            )
-          )
+            - 'plugin_approvers' - 'repository_credentials' - 'credential_deployment') = '{}'::jsonb
           AND jsonb_typeof(${table.admittedSpec}->'configuration_kind') = 'string'
           AND (${table.admittedSpec}->>'configuration_kind') = 'agent'
           AND jsonb_typeof(${table.admittedSpec}->'draft_spec') = 'object'
@@ -1299,7 +1288,7 @@ export const iamRestrictions = occSchema.table(
   (table) => [
     check(
       "iam_restrictions_action_valid",
-      sql`${table.action} IN ('create', 'read', 'update', 'delete', 'deploy', 'operate', 'administer', 'read_logs', 'manage_policy', 'read_audit', 'publish_plugins', 'read_audit_content', 'delete_audit') OR (${table.resourceKind} = 'agent' AND ${table.action} = 'interact')`,
+      sql`${table.action} IN ('create', 'read', 'update', 'delete', 'deploy', 'operate', 'administer', 'read_logs', 'manage_policy', 'read_audit', 'publish_plugins', 'read_audit_content', 'delete_audit')`,
     ),
     check(
       "iam_restrictions_resource_kind_valid",
@@ -3641,19 +3630,6 @@ export const nativeBrowserHandles = occSchema.table(
     index("native_browser_handle_parent").on(table.parentSessionId),
     index("native_browser_handle_expiry").on(table.installationId, table.expiresAt),
   ],
-);
-
-export const installationAgentSystemPrompt = occSchema.table(
-  "installation_agent_system_prompt",
-  {
-    installationId: text("installation_id")
-      .primaryKey()
-      .references(() => installation.id, { onDelete: "cascade", onUpdate: "restrict" }),
-    template: text("template"),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
-    updatedBy: text("updated_by").notNull(),
-  },
-  (table) => [check("installation_prompt_size", sql`octet_length(${table.template}) <= 8192`)],
 );
 
 export const installationNetworkPolicyCeiling = occSchema.table(

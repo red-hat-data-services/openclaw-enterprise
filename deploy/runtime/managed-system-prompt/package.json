@@ -1,8 +1,0 @@
-{
-  "name": "oce-system-prompt",
-  "version": "1.0.0",
-  "type": "module",
-  "openclaw": {
-    "extensions": ["./index.mjs"]
-  }
-}

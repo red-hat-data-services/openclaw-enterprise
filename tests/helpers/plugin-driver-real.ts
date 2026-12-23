@@ -766,9 +766,7 @@ export async function createPluginDriverRealFixture(
     "create",
     "clusterrole",
     `${proofPrefix}-tenant-pods-${suffix}`,
-    // Match the chart's tenant Worker role. A Pod annotation refreshes
-    // workspace node setup and binding volumes during enrollment.
-    "--verb=get,list,watch,patch",
+    "--verb=get,list,watch",
     "--resource=pods",
   );
   await kubectl(

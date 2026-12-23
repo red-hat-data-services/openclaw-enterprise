@@ -101,9 +101,7 @@ async function openNativeAdminSocketScenario(
   let principal = administrator;
   let operator: SessionOperator | undefined;
   if (options.mode === "chat") {
-    operator = await createAgentPermissionSession(apiA, namespace.id, agent.id, label, [
-      "interact",
-    ]);
+    operator = await createAgentPermissionSession(apiA, namespace.id, agent.id, label, ["operate"]);
     session = operator.session;
     principal = operator.principal;
     parentSession = await parentSessionRow(apiA, operator.credentials.email);
@@ -193,7 +191,7 @@ test(
       namespace.id,
       agent.id,
       "git-credit",
-      ["interact"],
+      ["operate"],
     );
     const browserHeaders = {
       host: new URL(native.origin).host,

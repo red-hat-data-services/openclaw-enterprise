@@ -11,16 +11,6 @@ Startup reads the complete bundle before listening and retains those bytes until
 the API restarts. Invalid configured bundles stop startup with
 `CONSOLE_THEME_INVALID`; omitted fields inherit bundled defaults.
 
-## Choose the Console appearance
-
-Open **Account → Settings → Browser preferences** and choose **Appearance**.
-**System** follows your device as its appearance changes and uses Light when
-the device provides no preference. **Light** and **Dark** apply immediately.
-
-The Console saves your choice for this site in this browser. It applies before
-sign-in and stays selected after sign-out. If your browser blocks storage, the
-choice applies until you leave or reload the page.
-
 ## Manifest
 
 ```json
@@ -35,12 +25,6 @@ choice applies until you leave or reload the page.
     "accentHover": "#19439F",
     "accentSubtle": "#2457C514",
     "onAccent": "#FFFFFF"
-  },
-  "darkColors": {
-    "accent": "#9BC9FF",
-    "accentHover": "#BBD9FF",
-    "accentSubtle": "#9BC9FF24",
-    "onAccent": "#12233C"
   }
 }
 ```
@@ -69,13 +53,11 @@ logos fit within 40 × 40 pixels.
 
 ## Color roles
 
-Use `colors` for Light and optional `darkColors` for Dark. Both accept the same
-roles and hex formats (`#RRGGBB` or `#RRGGBBAA`). Omitted roles use the
-bundled defaults for that appearance. The display name, logo, and icons apply
-to both.
-
-A translucent `bg` blends once with the browser's canvas color. A modal dims
-that same background across the page and any empty scrollbar gutter.
+Colors accept `#RRGGBB` or `#RRGGBBAA`. CSS expressions are rejected. The generated
+stylesheet overrides semantic tokens after the bundled styles without changing
+typography, spacing, or layout. A translucent `bg` blends once with the browser’s
+canvas color. A modal dims that same background across the page and any empty
+scrollbar gutter.
 
 | Roles                                               | Surfaces                                                    |
 | --------------------------------------------------- | ----------------------------------------------------------- |
@@ -90,7 +72,7 @@ that same background across the page and any empty scrollbar gutter.
 | `info`, `infoSubtle`                                | Informational text and backgrounds                          |
 | `overlay`                                           | Modal backdrop                                              |
 
-Provider and plugin artwork keeps its own colors. Operators must check each supplied
+Provider and plugin artwork keeps its own colors. Operators must check their
 palette's contrast for text, disabled and enabled controls, focus rings, and
 status messages. Retain text labels that distinguish success, warning, and failure;
 color alone must not communicate their meaning.

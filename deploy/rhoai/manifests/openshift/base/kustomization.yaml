@@ -7,3 +7,5 @@ resources:
   - openshell
   - control-plane
   - routing
+  - control-ui
+  - control-ui-access

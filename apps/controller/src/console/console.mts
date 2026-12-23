@@ -14,11 +14,9 @@ import { finishConsentTab } from "./credential-consent.mjs";
 import { renderInstallationConfigurations } from "./driver-configurations.mjs";
 import { renderScimSettings } from "./scim-settings.mjs";
 import { renderServiceKeySettings } from "./service-key-settings.mjs";
-import { appearanceOptions, currentAppearance, saveAppearance } from "./appearance.mjs";
 import {
   element,
   button,
-  field,
   isUnavailable,
   requestIdDisclosure,
   setUnavailable,
@@ -67,7 +65,6 @@ import {
   brandContents,
   createShell,
   initials,
-  loadingPanel,
   NAMESPACE_ACCESS_REASON_ID,
   panel,
   sorted,
@@ -1260,9 +1257,7 @@ function showStillChecking(floatingIn: Element | null = null) {
     return () => {};
   }
   const note = element("p", {
-    className: floatingIn
-      ? "checking-status checking-status--mounted progress-label"
-      : "checking-status progress-label",
+    className: floatingIn ? "checking-status checking-status--mounted" : "checking-status",
     role: "status",
   });
   container.prepend(note);
@@ -1683,7 +1678,7 @@ function renderShell(
 
 function renderPendingNamespaceShell(feature: Page) {
   const shell = renderShell(feature, true);
-  loadingPanel(shell.view, "Checking Namespace access.");
+  panel(shell.view, "Loading…", "Checking Namespace access.");
   return shell;
 }
 
@@ -2000,7 +1995,6 @@ function showCheckingSession(checking = () => true) {
   // The shell's static status (index.html) paints before any script, so a slow link never
   // shows a blank page. Take it over in place: the status never blanks or moves (finding 1444).
   const status = shown ?? element("p", { className: "startup", role: "status" });
-  status.classList.add("progress-label");
   status.dataset.session = "";
   if (!shown) {
     app.replaceChildren(status);
@@ -2468,7 +2462,7 @@ async function loadPage({
       element(
         "section",
         { className: "state-panel" },
-        element("p", { className: "progress-label", role: "status" }, "Loading agent details…"),
+        element("p", { role: "status" }, "Loading agent details…"),
         button("Back to Agents", backToAgents),
       ),
     );
@@ -2499,8 +2493,9 @@ async function loadPage({
   const recheck = held && retained && reuseView && !changingAgentScope;
   const loadingDelay = startup ? startupStatusDelayMs : loadingDelayMs;
   const showReading = (view: HTMLElement, feature: Page) =>
-    loadingPanel(
+    panel(
       view,
+      "Loading…",
       current.agentId ? "Reading this Agent." : `Reading ${pages[feature].toLowerCase()}.`,
     );
   let loadingTimer =
@@ -2531,7 +2526,7 @@ async function loadPage({
                 showReading((shownStandIn ?? shell).view, privatePage);
               } else {
                 pendingNamespaceShell = shell;
-                loadingPanel(shell.view, "Checking Namespace access.");
+                panel(shell.view, "Loading…", "Checking Namespace access.");
               }
               return;
             }
@@ -3760,7 +3755,7 @@ async function loadPage({
     if (current.agentId && status === 404 && current.namespace === null) {
       // A typed or shared link has no Namespace, so the console read the Agent in
       // the default selection. Agent IDs are unique: look in the others.
-      loadingPanel(shell.view, "Looking for this Agent in your other Namespaces.");
+      panel(shell.view, "Loading…", "Looking for this Agent in your other Namespaces.");
       const located = await locateAgentNamespace(current.agentId, namespaceId);
       if (!lifetime.isCurrent(active)) {
         return;
@@ -4621,20 +4616,6 @@ function resumePage() {
 // Settings: the signed-in account, browser preferences, and this session with Sign out. The session
 // read carries no sign-in method, sign-in time or expiry, so the cards show only what it has.
 function settingsView(user: Session["user"]) {
-  const appearance = element(
-    "select",
-    {},
-    ...Object.entries(appearanceOptions).map(([value, label]) =>
-      element("option", { value }, label),
-    ),
-  );
-  const appearanceNotice = element("p", { className: "hint", role: "status" });
-  appearance.value = currentAppearance();
-  appearance.addEventListener("change", () => {
-    appearanceNotice.textContent = saveAppearance(appearance.value)
-      ? ""
-      : "Appearance changed for this page. Your browser could not save the preference.";
-  });
   const debug = element("input", {
     type: "checkbox",
     role: "switch",
@@ -4691,16 +4672,6 @@ function settingsView(user: Session["user"]) {
       "section",
       { className: "card" },
       element("h2", {}, "Browser preferences"),
-      element(
-        "div",
-        { className: "settings-appearance" },
-        field({
-          label: "Appearance",
-          control: appearance,
-          help: "System follows your device’s appearance.",
-        }),
-        appearanceNotice,
-      ),
       element("label", { className: "settings-debug-control" }, debug, "Debug mode"),
       element(
         "p",
