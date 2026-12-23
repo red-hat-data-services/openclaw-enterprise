@@ -72,6 +72,7 @@ export function bindPlatformUnitOfWork(
     ]),
     installations: bindRepository(repositories.installations, lifetime, [
       ...platformReadMethods.installations,
+      "saveAgentSystemPrompt",
       "holdSandboxNetworkPolicyCeiling",
       "saveSandboxNetworkPolicyCeiling",
       "createInstallation",
@@ -79,6 +80,7 @@ export function bindPlatformUnitOfWork(
       "holdPrincipalAccount",
       "holdAuthenticationSession",
       "holdIAMConfiguration",
+      "consumeAgentInteractCheck",
       "holdCredentialProxyAdmission",
     ]),
     modelProviders: bindRepository(repositories.modelProviders, lifetime, [

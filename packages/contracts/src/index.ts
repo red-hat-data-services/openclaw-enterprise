@@ -1350,6 +1350,10 @@ export interface RevisionHarnessDescriptor extends HarnessDescriptor {
 }
 
 export interface AgentRevision extends Scope {
+  /** Private deployment-time instructions. Absent on revisions admitted before prompt support. */
+  readonly systemPrompt?: {
+    readonly addition: string;
+  };
   readonly platform?: readonly import("./drivers/platform/index.ts").PlatformSnapshot[];
   /** Gateway channel proxy selection saved for this deployment. */
   readonly networkProxy?: AgentNetworkProxy;
@@ -1439,6 +1443,7 @@ export type AgentRevisionRead =
 export function freezeAgentRevision(revision: AgentRevision): Readonly<AgentRevision> {
   return Object.freeze({
     ...revision,
+    ...(revision.systemPrompt && { systemPrompt: immutableCopy(revision.systemPrompt) }),
     ...(revision.platform && { platform: immutableCopy(revision.platform) }),
     ...(revision.credentialDeployment === undefined
       ? {}
@@ -1492,13 +1497,14 @@ export type Identity = Principal | ServicePrincipal;
  * `read_logs` delegates reading an Agent's runtime log text without `administer`.
  * No action implies another.
  */
-const enabledPermissionActions = Object.freeze([
+export const PERMISSION_ACTIONS = Object.freeze([
   "create",
   "read",
   "update",
   "delete",
   "deploy",
   "operate",
+  "interact",
   "administer",
   "read_logs",
   "manage_policy",
@@ -1508,20 +1514,17 @@ const enabledPermissionActions = Object.freeze([
   "delete_audit",
 ] as const);
 
-export type PermissionAction = (typeof enabledPermissionActions)[number] | "interact";
-export const PERMISSION_ACTIONS: readonly PermissionAction[] = enabledPermissionActions;
+export type PermissionAction = (typeof PERMISSION_ACTIONS)[number];
 
-/**
- * Read the next release's converted policy without enabling its action for
- * authorization, startup configuration, or Role creation in this release.
- */
-export function isStoredPermissionAction(
+/** Older Roles may contain unused action pairs. The new chat action is Agent-only. */
+export function isKnownPermissionAction(
   action: string,
   resourceKind: string,
 ): action is PermissionAction {
-  return action === "interact"
-    ? resourceKind === "agent"
-    : PERMISSION_ACTIONS.some((candidate) => candidate === action);
+  return (
+    (action !== "interact" || resourceKind === "agent") &&
+    PERMISSION_ACTIONS.some((candidate) => candidate === action)
+  );
 }
 
 /**
@@ -1546,6 +1549,7 @@ export const SUPPORTED_PERMISSION_ACTIONS: Readonly<
     "delete",
     "deploy",
     "operate",
+    "interact",
     "administer",
     "read_logs",
     "manage_policy",
@@ -2126,13 +2130,20 @@ export {
   validateSandboxDeploymentNetworkGrants,
 } from "./sandbox-deployment-network.ts";
 
-export { PlatformManifestSchema, PlatformRegistrationSchema } from "./drivers/platform/index.ts";
+export {
+  PlatformManifestSchema,
+  PlatformManifestSourceSchema,
+  PlatformRegistrationSchema,
+} from "./drivers/platform/index.ts";
 export type {
   PlatformBinding,
   PlatformDriver,
   PlatformRegistration,
   PlatformRevisionContext,
   PlatformManifest,
+  PlatformManifestSource,
+  GatewayExtension,
+  GatewayExtensionDescriptor,
   PlatformSnapshot,
   PlatformConsumer,
   PlatformContainer,

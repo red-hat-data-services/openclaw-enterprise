@@ -11,10 +11,8 @@ deploy/rhoai/manifests/openshift/
 │   ├── kustomization.yaml         All base resources for inspection
 │   └── operators/, database/, admission/, openshell/, control-plane/, routing/
 ├── overlays/test/                 Test profile, with a Kustomization for each stage
-├── openshell-git/                 Optional service-CA resources for protected Git
 ├── openshell-mtls/                mTLS gateway profile and dashboard values
-├── tenant-reconciler/             opt-in setup for OCC-managed Namespaces
-└── ../../scripts/                 prepare-kustomize, verify-images, resolve-images, grant-tenant-access
+└── ../../scripts/                 prepare-kustomize, resolve-images, grant-tenant-access
 ```
 
 Render one stage directly:
@@ -30,14 +28,14 @@ oc kustomize deploy/rhoai/manifests/openshift/overlays/test/operators
 | `operators`     | PostgreSQL and cert-manager Namespaces, OperatorGroups, Subscriptions                 | Verify the pinned catalog entries.                                               |
 | `database`      | PostgreSQL cluster                                                                    | Wait for the PostgreSQL Operator and CRD.                                        |
 | `admission`     | Control-plane Namespace                                                               | None. OCE Pods use the stock `restricted-v2` SCC.                                |
-| `openshell`     | OpenShell Namespace, RuntimeClass, ingress and controller egress policies             | Apply admission first; verify node labels and OpenShell pins.                    |
-| `control-plane` | PostgreSQL/API egress, Console Route                                                  | Run `prepare-inputs`; prepare `console-route.yaml` with this cluster's hostname. |
+| `openshell`     | OpenShell Namespace, RuntimeClass, gateway ingress policy                             | Apply admission first; verify node labels and OpenShell pins.                    |
+| `control-plane` | PostgreSQL egress, Console Route                                                      | Run `prepare-inputs`; prepare `console-route.yaml` with this cluster's hostname. |
 | `routing`       | Envoy Namespace, exact controller SCC grants, GatewayClass, supervisor ingress policy | Verify Gateway API compatibility and select the Helm chart version.              |
 
 Apply dependent stages in this order, with readiness checks between them. Apply
 the OpenShell ingress policy before its Helm release. The routing stage supplies
 the controller SCC grants before Envoy starts; its GatewayClass becomes accepted
-after Envoy is running. Builds, Helm releases, SQL initialization, and endpoint
+after Envoy is running. Helm releases, SQL initialization, and endpoint
 discovery stay in the deployment guide and the OCE installation documentation.
 
 ## Prepare and apply a stage
@@ -63,11 +61,6 @@ Example hostnames, network addresses, and `${VARIABLE}` values need private
 deployment overrides. Review the storage class and operator pins against the
 target cluster. Private stage directories use mode `0700` and their files mode
 `0600`; do not commit private patches or rendered credentials.
-
-## Automate tenant preparation
-
-After you enable private routing, a cluster administrator can
-[enable automatic preparation for OCC-managed Namespaces](tenant-reconciler/README.md).
 
 ## Enable private Agent routing
 
@@ -110,7 +103,8 @@ Expect the GatewayClass `Accepted` condition to be `True`. Then create a private
 routing key and enable routing. `prepare-inputs` writes the private Gateway
 hostname with the full cluster DNS name; keep it, because the chart derives the
 short `.svc` form from an empty value and the sandbox resolver cannot resolve
-that form.
+that form. The same upgrade enables the automatic tenant RoleBindings of the
+chart: a CronJob then prepares each backing namespace that OCC creates.
 
 ```bash
 test -e "$OCC_INPUT_DIRECTORY/gateway-api-key" || \
@@ -127,7 +121,8 @@ yq -e '(.gatewayRouting.private.hostname // "") != ""' \
   { echo 'gatewayRouting.private.hostname is empty; run prepare-inputs bootstrap.' >&2; exit 1; }
 yq -i '.gatewayRouting.enabled = true |
   .gatewayRouting.gatewayClassName = "eg" |
-  .gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key"' \
+  .gatewayRouting.private.apiKeySecretName = "occ-private-gateway-key" |
+  .tenantRoleBindings.enabled = true' \
   "$OCC_INPUT_DIRECTORY/values.yaml"
 helm upgrade --install oce "$OCE_CHECKOUT/deploy/helm/openclaw-enterprise" \
   --namespace openclaw-system -f "$OCC_INPUT_DIRECTORY/values.yaml" \
@@ -181,16 +176,39 @@ Then complete
 skipping the existing-Agent redeployment steps when there is no Agent yet. Finish
 with ready API and worker Deployments and `Programmed=True` on the Gateway.
 
-<a id="control-ui-route"></a>
+Last, give the tenant RoleBindings CronJob its access. It has none until you
+create its ClusterRoleBinding. As the
+[upstream procedure](../../../../docs/guides/deploy/production-agents.md#enable-automatic-tenant-rolebindings)
+requires, first check that the admission policies of the chart refuse these
+two server dry runs:
+
+```bash
+export TENANT_NAMESPACE="$(oc get namespaces \
+  -l "openclaw.dev/namespace=$OCC_NAMESPACE" -o jsonpath='{.items[0].metadata.name}')"
+oc -n openclaw-system create rolebinding oce-openclaw-tenant-bindings-admission-probe \
+  --clusterrole=oce-openclaw-tenant-api \
+  --serviceaccount=openclaw-system:openclaw-enterprise-api --dry-run=server
+oc label namespace "$TENANT_NAMESPACE" \
+  app.kubernetes.io/managed-by=admission-check --overwrite --dry-run=server
+```
+
+The first must report `Tenant bindings require an active managed Namespace`,
+and the second
+`Only the OCC Worker can change managed Namespace identity markers`. Then:
+
+```bash
+oc create clusterrolebinding oce-openclaw-tenant-bindings \
+  --clusterrole=oce-openclaw-tenant-bindings \
+  --serviceaccount=openclaw-system:openclaw-enterprise-tenant-bindings
+```
+
+From now on, a Namespace that OCC creates becomes **Ready** within about a
+minute, with no grant command. A Namespace on an existing OpenShift namespace
+still needs
+[manual preparation](../agents/dedicated-namespaces.md#prepare-the-backing-namespace).
 
 ## Enable Agent browser access through OCC
 
 After private routing is ready, follow [Enable OCC browser access](../agents/native-admin.md)
 to publish the Agent HTTPS endpoint through the OCC API and enable browser
 access on the Agent. [Grant access in OCE IAM](../agents/user-onboarding.md).
-
-## Optional OpenShell Git resources
-
-The optional `openshell-git/` resources prepare OpenShift service-CA objects for
-protected Git access. Their Helm fragments need private inputs and an explicit
-rollout after the mTLS cutover.

@@ -17,8 +17,13 @@ covers the lanes selected for that change, not every registered integration.
 
 ## Trigger
 
-The workflow runs on pull requests, pushes to `main`, merge groups, and manual
-dispatch. CI skips all test lanes only for allowlisted docs-only pull requests
+Ordinary CI runs on pull requests, pushes to `main`, merge groups and direct
+manual dispatch of `ci.yml`. Only these runs produce `CI Required`.
+[QA Matrix Requests](../ci.md#when-do-separate-integration-workflows-run) and
+Release OCE call the same file without starting ordinary CI.
+In these runs, GitHub can show a skipped `Direct CI only` job.
+
+CI skips all test lanes only for allowlisted docs-only pull requests
 and verified forward docs-only pushes to `main`. Static checks still run.
 For pushes to `main`, CI compares the complete `before` to `after` range using
 the policy from `before`. CI runs all ordinary lanes if history is missing,
@@ -30,7 +35,7 @@ existing lane manifests. CI selects the lanes that own those tests and adds
 `Checks and Conformance 2` for TypeScript tests.
 For other changes, `CI Impact` selects `full` mode. It reads
 [`require-on-every-merge`](../scenario-taxonomy.md#read-the-selection-tags)
-from the tested commit. It checks the selected lanes against the `ci` group,
+from the tested commit. These lanes form the `ci` group. They must match
 the runner table and the separate runtime image fixture. A missing tag or a
 mismatch fails CI. Static checks run separately.
 A failed CI run for a push to `main` blocks standalone container and CLI publication for that commit.
@@ -189,6 +194,6 @@ The [CI flow](../../flows/github-actions-testing.md) describes result accounting
 ## Files
 
 - [CI workflow](../../../.github/workflows/ci.yml): selection, jobs, and merge gate.
-- [Suite index](../../../scripts/ci/test-suites.json): lane groups; individual manifests are linked above.
+- The [suite index](../../../scripts/ci/test-suites.json) lists lane manifests and run tags.
 - [Lane action](../../../.github/actions/run-ci-lane/action.yml): preparation, execution, artifacts, and cleanup.
 - [Test runner](../../../scripts/ci/run-tests.ts): inventory checks, execution, and aggregation.
